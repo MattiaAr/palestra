@@ -1,0 +1,581 @@
+"use strict";
+// App palestra e dieta: tutto gira nel browser, i dati stanno in localStorage
+// e (se configurato) vengono copiati in un repo GitHub privato.
+
+const P = window.PIANO;
+const KEY = "palestra-v1";
+const CFG_KEY = "palestra-cfg"; // token e repo: mai nel backup
+const PASTI = ["Colazione", "Pranzo", "Cena", "Spuntino"];
+
+// ---------- utilità ----------
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const r0 = (n) => Math.round(n);
+const r1 = (n) => Math.round(n * 10) / 10;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function dstr(d) { const z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
+function parseD(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+function addDays(s, n) { const d = parseD(s); d.setDate(d.getDate() + n); return dstr(d); }
+const oggi = () => dstr(new Date());
+const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+function bella(s) { const d = parseD(s); return `${GIORNI[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`; }
+function inizioSettimana(s) { const d = parseD(s); const g = (d.getDay() + 6) % 7; d.setDate(d.getDate() - g); return dstr(d); }
+
+// ---------- stato ----------
+function nuovoStato() {
+  return {
+    versione: 1,
+    creato: oggi(),
+    obiettivi: { kcal: P.obiettivi.kcal, proteine: P.obiettivi.proteine, grassi: P.obiettivi.grassi, ultimoAdattamento: oggi(), storia: [] },
+    cibi: P.cibi.map((c) => ({ ...c })),
+    pasti: {},        // data -> [{id, cibo, g, pasto}]
+    allenamenti: [],  // [{id, data, seduta, esercizi: {exId: [{w, r}]}}]
+    attivo: null,     // allenamento in corso
+    pesi: {},         // data -> kg
+    misure: [],       // [{data, vita, braccio}]
+    creatina: {},     // data -> true
+    tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
+    aggiornato: Date.now()
+  };
+}
+let S = load();
+let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return { ...nuovoStato(), ...s }; } catch (e) { /* stato rovinato: si riparte */ }
+  return nuovoStato();
+}
+function save(sync = true) {
+  S.aggiornato = Date.now();
+  localStorage.setItem(KEY, JSON.stringify(S));
+  if (sync) programmaBackup();
+}
+
+// ---------- allenamento ----------
+function prossimaSeduta() {
+  const ultimo = S.allenamenti[S.allenamenti.length - 1];
+  if (!ultimo) return P.ordine[0];
+  const i = P.ordine.indexOf(ultimo.seduta);
+  return P.ordine[(i + 1) % P.ordine.length];
+}
+function ultimeSerie(exId, primaDi) {
+  for (let i = S.allenamenti.length - 1; i >= 0; i--) {
+    const a = S.allenamenti[i];
+    if (primaDi && a.id === primaDi) continue;
+    const s = a.esercizi[exId];
+    if (s && s.length) return { data: a.data, serie: s };
+  }
+  return null;
+}
+function suggerimento(ex) {
+  const u = ultimeSerie(ex.id, S.attivo && S.attivo.id);
+  if (!u) return { w: null, motivo: "Prima volta: scegli un carico con cui arrivi a " + ex.repMin + "-" + ex.repMax + " ripetizioni pulite." };
+  const w = Math.max(...u.serie.map((s) => s.w || 0));
+  const tutte = u.serie.length >= ex.serie && u.serie.every((s) => s.r >= ex.repMax);
+  if (tutte && ex.step > 0) return { w: r1(w + ex.step), motivo: `Hai chiuso tutte le serie a ${ex.repMax}: sali a ${r1(w + ex.step)} kg.`, u };
+  if (tutte && ex.step === 0) return { w, motivo: "Hai chiuso tutto al massimo: aggiungi tempo o difficoltà.", u };
+  return { w, motivo: `Resta a ${w} kg finché tutte le serie arrivano a ${ex.repMax}.`, u };
+}
+function sedutaSettimana(data = oggi()) {
+  const ini = inizioSettimana(data);
+  return S.allenamenti.filter((a) => a.data >= ini && a.data <= addDays(ini, 6)).length;
+}
+function avvisoGambe(seduta) {
+  const ieri = parseD(addDays(oggi(), -1)).getDay();
+  if (!P.giorniJudo.includes(ieri)) return "";
+  if (!P.sedute[seduta].esercizi.some((e) => e.gambe)) return "";
+  return "Ieri hai fatto judo: le gambe potrebbero essere ancora stanche. Se lo squat o lo stacco non salgono, resta sul carico della volta scorsa.";
+}
+
+// ---------- dieta ----------
+function giornoAttivo(data) {
+  if (S.tipoGiorno[data]) return S.tipoGiorno[data] === "attivo";
+  if (P.giorniJudo.includes(parseD(data).getDay())) return true;
+  return S.allenamenti.some((a) => a.data === data) || (S.attivo && S.attivo.data === data);
+}
+function obiettiviGiorno(data) {
+  const o = S.obiettivi, cfg = P.obiettivi;
+  const attivo = giornoAttivo(data);
+  const riposo = (o.kcal * 7 - (o.kcal + cfg.extraAllenamento) * cfg.giorniAttivi) / (7 - cfg.giorniAttivi);
+  const kcal = r0(attivo ? o.kcal + cfg.extraAllenamento : riposo);
+  const c = Math.max(0, r0((kcal - o.proteine * 4 - o.grassi * 9) / 4));
+  return { kcal, p: o.proteine, f: o.grassi, c, attivo };
+}
+function totaliGiorno(data) {
+  const t = { kcal: 0, p: 0, c: 0, f: 0 };
+  for (const voce of S.pasti[data] || []) {
+    const cibo = S.cibi.find((x) => x.id === voce.cibo);
+    if (!cibo) continue;
+    const k = voce.g / 100;
+    t.kcal += cibo.kcal * k; t.p += cibo.p * k; t.c += cibo.c * k; t.f += cibo.f * k;
+  }
+  return t;
+}
+
+// ---------- peso e adattamento ----------
+function mediaPeso(fine, giorni = 7) {
+  const v = [];
+  for (let i = 0; i < giorni; i++) { const p = S.pesi[addDays(fine, -i)]; if (p) v.push(p); }
+  return v.length ? { media: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
+}
+function controllaAdattamento() {
+  const A = P.adattamento, o = S.obiettivi, t = oggi();
+  const giorni = (parseD(t) - parseD(o.ultimoAdattamento)) / 864e5;
+  if (giorni < A.giorni) return null;
+  const ora = mediaPeso(t), prima = mediaPeso(addDays(t, -A.giorni));
+  if (!ora || !prima || ora.n < 4 || prima.n < 4) return null; // pochi dati: si riprova domani
+  const perSett = (prima.media - ora.media) / (A.giorni / 7);
+  let delta = 0;
+  if (perSett < A.minKgSett) delta = -A.passoKcal;
+  else if (perSett > A.maxKgSett) delta = A.passoKcal;
+  const nuovo = Math.min(A.maxKcal, Math.max(A.minKcal, o.kcal + delta));
+  const voce = { data: t, da: o.kcal, a: nuovo, kgSett: Math.round(perSett * 100) / 100 };
+  o.storia.push(voce);
+  o.kcal = nuovo;
+  o.ultimoAdattamento = t;
+  save();
+  return voce;
+}
+
+// ---------- timer di recupero ----------
+let timerFine = 0, timerId = null;
+function avviaTimer(sec) {
+  timerFine = Date.now() + sec * 1000;
+  $("#timer-label").textContent = "Recupero";
+  $("#timer").hidden = false;
+  clearInterval(timerId);
+  timerId = setInterval(tickTimer, 250);
+  tickTimer();
+}
+function tickTimer() {
+  const resto = Math.max(0, Math.round((timerFine - Date.now()) / 1000));
+  $("#timer-time").textContent = `${Math.floor(resto / 60)}:${String(resto % 60).padStart(2, "0")}`;
+  if (resto <= 0) {
+    clearInterval(timerId);
+    $("#timer-label").textContent = "Vai!";
+    if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 400]);
+    bip();
+    setTimeout(() => { if (Date.now() >= timerFine) $("#timer").hidden = true; }, 4000);
+  }
+}
+function bip() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35].forEach((t) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
+    });
+  } catch (e) { /* audio non disponibile */ }
+}
+$("#timer-plus").onclick = () => { timerFine += 30000; tickTimer(); };
+$("#timer-stop").onclick = () => { clearInterval(timerId); $("#timer").hidden = true; };
+
+let wakeLock = null;
+async function tieniAcceso(on) {
+  try {
+    if (on && "wakeLock" in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+
+// ---------- backup su GitHub ----------
+let backupTimer = null, shaRemoto = null;
+function statoSync(txt, cls = "") { const el = $("#sync"); el.textContent = txt; el.className = cls; }
+function programmaBackup() {
+  if (!CFG.token || !CFG.repo) return;
+  statoSync("…", "wait");
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => backup().catch((e) => statoSync("backup ✗", "err") || console.error(e)), 3000);
+}
+function ghUrl() { return `https://api.github.com/repos/${CFG.repo}/contents/${encodeURIComponent(CFG.path || "dati.json")}`; }
+function ghHeaders() { return { Authorization: `Bearer ${CFG.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }; }
+const toB64 = (str) => { const b = new TextEncoder().encode(str); let s = ""; b.forEach((x) => (s += String.fromCharCode(x))); return btoa(s); };
+const fromB64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+async function leggiRemoto() {
+  const r = await fetch(ghUrl() + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+  if (r.status === 404) { shaRemoto = null; return null; }
+  if (!r.ok) throw new Error(`GitHub ${r.status}: ${await r.text()}`);
+  const j = await r.json();
+  shaRemoto = j.sha;
+  return JSON.parse(fromB64(j.content));
+}
+async function backup() {
+  if (!navigator.onLine) { statoSync("offline", "wait"); return; }
+  if (shaRemoto === null) await leggiRemoto();
+  const body = { message: `Backup ${new Date().toISOString()}`, content: toB64(JSON.stringify(S, null, 1)) };
+  if (shaRemoto) body.sha = shaRemoto;
+  let r = await fetch(ghUrl(), { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
+  if (r.status === 409 || r.status === 422) { // sha vecchio: rileggo e riprovo una volta
+    await leggiRemoto(); if (shaRemoto) body.sha = shaRemoto;
+    r = await fetch(ghUrl(), { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
+  }
+  if (!r.ok) throw new Error(`GitHub ${r.status}: ${await r.text()}`);
+  shaRemoto = (await r.json()).content.sha;
+  CFG.ultimoBackup = Date.now(); localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+  statoSync("backup ✓", "ok");
+}
+window.addEventListener("online", programmaBackup);
+
+// ---------- viste ----------
+let tab = "oggi", dataDieta = oggi(), esercizioStorico = null;
+const TITOLI = { oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro" };
+function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
+
+function barra(nome, val, obj, unita) {
+  const pct = obj ? Math.min(100, (val / obj) * 100) : 0;
+  const over = val > obj * 1.05 ? "over" : "";
+  return `<div class="bar ${over}"><div class="bar-top"><span>${nome}</span><span>${r0(val)} / ${r0(obj)} ${unita}</span></div><div class="bar-bg"><div class="bar-fg" style="width:${pct}%"></div></div></div>`;
+}
+
+function vOggi() {
+  const t = oggi(), ob = obiettiviGiorno(t), tot = totaliGiorno(t);
+  const adatt = S.obiettivi.storia.length ? S.obiettivi.storia[S.obiettivi.storia.length - 1] : null;
+  const nuovoAdatt = adatt && adatt.data === t ? adatt : null;
+  const ps = prossimaSeduta(), fatte = sedutaSettimana();
+  const fattoOggi = S.allenamenti.some((a) => a.data === t);
+  const m7 = mediaPeso(t);
+  return `
+  <section class="card">
+    <div class="row between"><h2>${bella(t)}</h2>
+      <button class="chip ${ob.attivo ? "on" : ""}" id="tipo">${ob.attivo ? "Giorno attivo" : "Giorno di riposo"}</button></div>
+    ${nuovoAdatt ? `<p class="note">Obiettivo aggiornato: da ${nuovoAdatt.da} a ${nuovoAdatt.a} kcal (stai cambiando di ${nuovoAdatt.kgSett} kg a settimana).</p>` : ""}
+    ${barra("Calorie", tot.kcal, ob.kcal, "kcal")}
+    ${barra("Proteine", tot.p, ob.p, "g")}
+    ${barra("Carboidrati", tot.c, ob.c, "g")}
+    ${barra("Grassi", tot.f, ob.f, "g")}
+    <button class="btn" data-go="dieta">Aggiungi un pasto</button>
+  </section>
+  <section class="card">
+    <div class="row between">
+      <label class="check"><input type="checkbox" id="creatina" ${S.creatina[t] ? "checked" : ""}> Creatina 5 g</label>
+    </div>
+    <div class="row">
+      <label class="grow">Peso di stamattina (kg)<input id="peso" inputmode="decimal" value="${S.pesi[t] ?? ""}" placeholder="85,0"></label>
+      <button class="btn small" id="salvaPeso">Salva</button>
+    </div>
+    ${m7 ? `<p class="muted">Media 7 giorni: ${r1(m7.media)} kg (${m7.n} pesate)</p>` : ""}
+  </section>
+  <section class="card">
+    <h2>Palestra</h2>
+    <p>Sedute questa settimana: <strong>${fatte} / ${P.sedutePerSettimana}</strong></p>
+    ${S.attivo ? `<p>Hai un allenamento in corso (${P.sedute[S.attivo.seduta].nome}).</p><button class="btn" data-go="allena">Riprendi</button>`
+      : fattoOggi ? `<p class="muted">Oggi ti sei già allenato. Prossima: ${P.sedute[ps].nome}.</p>`
+      : `<p>Prossima: <strong>${P.sedute[ps].nome}</strong></p>${avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}<button class="btn" data-go="allena">Vai all'allenamento</button>`}
+  </section>`;
+}
+function bindOggi() {
+  const t = oggi();
+  $("#tipo").onclick = () => { S.tipoGiorno[t] = giornoAttivo(t) ? "riposo" : "attivo"; save(); render(); };
+  $("#creatina").onchange = (e) => { if (e.target.checked) S.creatina[t] = true; else delete S.creatina[t]; save(); };
+  $("#salvaPeso").onclick = () => { const v = num($("#peso").value); if (v) { S.pesi[t] = v; } else delete S.pesi[t]; save(); render(); };
+}
+
+function vAllena() {
+  if (S.attivo) return vAllenaAttivo();
+  const ps = prossimaSeduta();
+  const storico = S.allenamenti.slice(-8).reverse();
+  return `
+  <section class="card">
+    <h2>Prossima: ${P.sedute[ps].nome}</h2>
+    ${avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
+    <ul class="plain">${P.sedute[ps].esercizi.map((e) => { const s = suggerimento(e); return `<li><strong>${esc(e.nome)}</strong><br><span class="muted">${e.serie} × ${e.repMin}-${e.repMax}${s.w ? ` · ${s.w} kg` : ""}</span></li>`; }).join("")}</ul>
+    <button class="btn" data-start="${ps}">Inizia ${P.sedute[ps].nome}</button>
+    ${P.ordine.filter((x) => x !== ps).map((x) => `<button class="btn ghost" data-start="${x}">Fai invece ${P.sedute[x].nome}</button>`).join("")}
+  </section>
+  <section class="card">
+    <h2>Ultimi allenamenti</h2>
+    ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${P.sedute[a.seduta].nome} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
+  </section>`;
+}
+function vAllenaAttivo() {
+  const a = S.attivo, sed = P.sedute[a.seduta];
+  return `
+  <section class="card"><div class="row between"><h2>${sed.nome}</h2><span class="muted">${bella(a.data)}</span></div></section>
+  ${sed.esercizi.map((e) => {
+    const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
+    const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
+    let righe = "";
+    const totale = Math.max(e.serie + ((a.extra || {})[e.id] || 0), fatte.length);
+    for (let i = 0; i < totale; i++) {
+      const f = fatte[i];
+      righe += f
+        ? `<div class="set done"><span>${i + 1}</span><span>${f.w} kg × ${f.r}</span><button class="link" data-undo="${e.id}:${i}">annulla</button></div>`
+        : i === fatte.length
+          ? `<div class="set"><span>${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${e.repMin}-${e.repMax}"><button class="btn small" data-set="${e.id}">✓</button></div>`
+          : `<div class="set todo"><span>${i + 1}</span><span class="muted">—</span></div>`;
+    }
+    return `<section class="card ex ${fatte.length >= e.serie ? "complete" : ""}">
+      <h3>${esc(e.nome)}</h3>
+      <p class="muted">${e.serie} × ${e.repMin}-${e.repMax} · recupero ${e.rest}s${ultima ? ` · ultima volta: ${ultima}` : ""}</p>
+      <p class="hint">${esc(s.motivo)}</p>
+      ${righe}
+      ${fatte.length >= totale ? `<button class="link" data-extra="${e.id}">+ serie extra</button>` : ""}
+    </section>`;
+  }).join("")}
+  <section class="card">
+    <button class="btn" id="fine">Termina e salva</button>
+    <button class="btn ghost danger" id="annullaAll">Annulla allenamento</button>
+  </section>`;
+}
+function bindAllena() {
+  document.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => {
+    S.attivo = { id: uid(), data: oggi(), seduta: b.dataset.start, esercizi: {}, extra: {} };
+    save(); tieniAcceso(true); render();
+  }));
+  document.querySelectorAll("[data-del-all]").forEach((b) => (b.onclick = () => {
+    if (!confirm("Eliminare questo allenamento?")) return;
+    S.allenamenti = S.allenamenti.filter((a) => a.id !== b.dataset.delAll); save(); render();
+  }));
+  if (!S.attivo) return;
+  const a = S.attivo, sed = P.sedute[a.seduta];
+  document.querySelectorAll("[data-set]").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.set, ex = sed.esercizi.find((e) => e.id === id);
+    const w = num($(`#w-${id}`).value) ?? 0, r = num($(`#r-${id}`).value);
+    if (!r) { $(`#r-${id}`).focus(); return; }
+    (a.esercizi[id] = a.esercizi[id] || []).push({ w, r });
+    save(); avviaTimer(ex.rest); render();
+  }));
+  document.querySelectorAll("[data-undo]").forEach((b) => (b.onclick = () => {
+    const [id, i] = b.dataset.undo.split(":"); a.esercizi[id].splice(+i, 1); save(); render();
+  }));
+  document.querySelectorAll("[data-extra]").forEach((b) => (b.onclick = () => {
+    a.extra = a.extra || {}; a.extra[b.dataset.extra] = (a.extra[b.dataset.extra] || 0) + 1; save(false); render();
+  }));
+  $("#fine").onclick = () => {
+    const vuoto = !Object.values(a.esercizi).some((s) => s.length);
+    if (vuoto && !confirm("Non hai registrato nessuna serie. Salvare lo stesso?")) return;
+    S.allenamenti.push({ id: a.id, data: a.data, seduta: a.seduta, esercizi: a.esercizi });
+    S.attivo = null; save(); tieniAcceso(false); clearInterval(timerId); $("#timer").hidden = true; vai("oggi");
+  };
+  $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); render(); } };
+}
+
+function vDieta() {
+  const d = dataDieta, ob = obiettiviGiorno(d), tot = totaliGiorno(d), voci = S.pasti[d] || [];
+  const cibi = [...S.cibi].sort((x, y) => x.nome.localeCompare(y.nome));
+  return `
+  <section class="card">
+    <div class="row between"><button class="btn small ghost" id="prima">‹</button><h2>${d === oggi() ? "Oggi" : bella(d)}</h2><button class="btn small ghost" id="dopo" ${d >= oggi() ? "disabled" : ""}>›</button></div>
+    <p class="muted center">${ob.attivo ? "Giorno attivo" : "Giorno di riposo"} · obiettivo ${ob.kcal} kcal</p>
+    ${barra("Calorie", tot.kcal, ob.kcal, "kcal")}
+    ${barra("Proteine", tot.p, ob.p, "g")}
+    ${barra("Carboidrati", tot.c, ob.c, "g")}
+    ${barra("Grassi", tot.f, ob.f, "g")}
+    <p class="muted center">Mancano ${r0(Math.max(0, ob.kcal - tot.kcal))} kcal e ${r0(Math.max(0, ob.p - tot.p))} g di proteine</p>
+  </section>
+  <section class="card">
+    <h2>Aggiungi</h2>
+    <label>Pasto<select id="pasto">${PASTI.map((p) => `<option ${p === pastoProbabile() ? "selected" : ""}>${p}</option>`).join("")}</select></label>
+    <label>Cibo<select id="cibo">${cibi.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join("")}</select></label>
+    <div class="row"><label class="grow">Grammi<input id="grammi" inputmode="decimal" value="${cibi[0] ? cibi[0].porzione : ""}"></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
+    <p class="muted" id="anteprima"></p>
+    <button class="btn ghost" id="copiaIeri">Copia i pasti del giorno prima</button>
+  </section>
+  ${PASTI.map((p) => {
+    const v = voci.filter((x) => x.pasto === p); if (!v.length) return "";
+    return `<section class="card"><h3>${p}</h3><ul class="plain">${v.map((x) => {
+      const c = S.cibi.find((y) => y.id === x.cibo) || { nome: "(cibo eliminato)", kcal: 0, p: 0 };
+      return `<li class="row between"><span>${esc(c.nome)} · ${x.g} g</span><span class="muted">${r0(c.kcal * x.g / 100)} kcal · ${r0(c.p * x.g / 100)} P <button class="link" data-del-voce="${x.id}">×</button></span></li>`;
+    }).join("")}</ul></section>`;
+  }).join("")}
+  <section class="card">
+    <details><summary>I miei cibi (${S.cibi.length})</summary>
+      <p class="muted">Valori per 100 g. Copiali dall'etichetta dei prodotti che compri.</p>
+      <ul class="plain">${cibi.map((c) => `<li class="row between"><span>${esc(c.nome)}<br><span class="muted">${c.kcal} kcal · P ${c.p} · C ${c.c} · G ${c.f} · porzione ${c.porzione} g</span></span><span><button class="link" data-edit-cibo="${c.id}">modifica</button></span></li>`).join("")}</ul>
+      <button class="btn ghost" id="nuovoCibo">Nuovo cibo</button>
+    </details>
+  </section>`;
+}
+function pastoProbabile() { const h = new Date().getHours(); return h < 11 ? "Colazione" : h < 16 ? "Pranzo" : h < 18 ? "Spuntino" : "Cena"; }
+function bindDieta() {
+  const d = dataDieta;
+  $("#prima").onclick = () => { dataDieta = addDays(d, -1); render(); };
+  $("#dopo").onclick = () => { dataDieta = addDays(d, 1); render(); };
+  const anteprima = () => {
+    const c = S.cibi.find((x) => x.id === $("#cibo").value), g = num($("#grammi").value) || 0;
+    $("#anteprima").textContent = c ? `${r0(c.kcal * g / 100)} kcal · P ${r1(c.p * g / 100)} · C ${r1(c.c * g / 100)} · G ${r1(c.f * g / 100)}` : "";
+  };
+  $("#cibo").onchange = () => { const c = S.cibi.find((x) => x.id === $("#cibo").value); if (c) $("#grammi").value = c.porzione; anteprima(); };
+  $("#grammi").oninput = anteprima; anteprima();
+  $("#aggiungi").onclick = () => {
+    const g = num($("#grammi").value); if (!g) return;
+    (S.pasti[d] = S.pasti[d] || []).push({ id: uid(), cibo: $("#cibo").value, g, pasto: $("#pasto").value });
+    save(); render();
+  };
+  $("#copiaIeri").onclick = () => {
+    const ieri = S.pasti[addDays(d, -1)] || [];
+    if (!ieri.length) { alert("Il giorno prima non c'è niente da copiare."); return; }
+    S.pasti[d] = [...(S.pasti[d] || []), ...ieri.map((x) => ({ ...x, id: uid() }))]; save(); render();
+  };
+  document.querySelectorAll("[data-del-voce]").forEach((b) => (b.onclick = () => { S.pasti[d] = S.pasti[d].filter((x) => x.id !== b.dataset.delVoce); save(); render(); }));
+  document.querySelectorAll("[data-edit-cibo]").forEach((b) => (b.onclick = () => modificaCibo(S.cibi.find((c) => c.id === b.dataset.editCibo))));
+  $("#nuovoCibo").onclick = () => modificaCibo(null);
+}
+function modificaCibo(c) {
+  const nome = prompt("Nome del cibo", c ? c.nome : ""); if (nome === null) return;
+  if (c && nome.trim() === "") { if (confirm(`Eliminare "${c.nome}"?`)) { S.cibi = S.cibi.filter((x) => x.id !== c.id); save(); render(); } return; }
+  const v = prompt("Per 100 g: kcal, proteine, carboidrati, grassi, porzione in g\n(separati da spazio, es: 100 23 0 1 150)", c ? `${c.kcal} ${c.p} ${c.c} ${c.f} ${c.porzione}` : "");
+  if (v === null) return;
+  const n = v.trim().split(/\s+/).map(num);
+  if (n.length < 4 || n.slice(0, 4).some((x) => x === null)) { alert("Servono almeno 4 numeri: kcal proteine carboidrati grassi"); return; }
+  const dati = { nome: nome.trim(), kcal: n[0], p: n[1], c: n[2], f: n[3], porzione: n[4] || 100 };
+  if (c) Object.assign(c, dati); else S.cibi.push({ id: uid(), ...dati });
+  save(); render();
+}
+
+function graficoPeso() {
+  const t = oggi(), giorni = 90, pts = [];
+  for (let i = giorni - 1; i >= 0; i--) { const d = addDays(t, -i); const m = mediaPeso(d); pts.push({ i: giorni - 1 - i, p: S.pesi[d] ?? null, m: m ? m.media : null }); }
+  const vals = pts.flatMap((x) => [x.p, x.m]).filter((x) => x !== null);
+  if (pts.filter((x) => x.p !== null).length < 2) return `<p class="muted">Pesati per qualche giorno e qui compare il grafico.</p>`;
+  const lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+  const W = 320, H = 160, X = (i) => 28 + (i / (giorni - 1)) * (W - 34), Y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 24);
+  const linea = pts.filter((x) => x.m !== null).map((x, k) => `${k ? "L" : "M"}${X(x.i).toFixed(1)},${Y(x.m).toFixed(1)}`).join("");
+  const punti = pts.filter((x) => x.p !== null).map((x) => `<circle cx="${X(x.i).toFixed(1)}" cy="${Y(x.p).toFixed(1)}" r="2"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Peso ultimi 90 giorni">
+    <text x="2" y="${Y(hi) + 4}">${hi}</text><text x="2" y="${Y(lo) + 4}">${lo}</text>
+    <line x1="28" x2="${W - 6}" y1="${Y(hi)}" y2="${Y(hi)}" class="grid"/><line x1="28" x2="${W - 6}" y1="${Y(lo)}" y2="${Y(lo)}" class="grid"/>
+    <g class="dots">${punti}</g><path d="${linea}" class="avg"/>
+    <text x="28" y="${H - 2}">90 giorni fa</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">oggi</text></svg>
+    <p class="muted">Punti: pesate · linea: media 7 giorni</p>`;
+}
+function vProgressi() {
+  const t = oggi(), ora = mediaPeso(t), prima = mediaPeso(addDays(t, -14));
+  const ritmo = ora && prima && ora.n >= 3 && prima.n >= 3 ? r1(((prima.media - ora.media) / 2) * 100) / 100 : null;
+  const prossimoAdatt = addDays(S.obiettivi.ultimoAdattamento, P.adattamento.giorni);
+  const esercizi = Object.values(P.sedute).flatMap((s) => s.esercizi);
+  const ex = esercizi.find((e) => e.id === esercizioStorico) || esercizi[0];
+  const storia = S.allenamenti.filter((a) => a.esercizi[ex.id] && a.esercizi[ex.id].length).slice(-12).reverse();
+  const misure = [...S.misure].reverse();
+  return `
+  <section class="card">
+    <h2>Peso</h2>
+    ${graficoPeso()}
+    ${ritmo !== null ? `<p>Ritmo: <strong>${ritmo > 0 ? "−" : "+"}${Math.abs(ritmo)} kg a settimana</strong> (obiettivo tra 0,3 e 0,7 in meno)</p>` : ""}
+    <p class="muted">Obiettivo attuale ${S.obiettivi.kcal} kcal di media. Prossimo controllo: ${bella(prossimoAdatt)}.</p>
+    ${S.obiettivi.storia.length ? `<details><summary>Cambi di calorie</summary><ul class="plain">${S.obiettivi.storia.slice().reverse().map((s) => `<li>${bella(s.data)}: ${s.da} → ${s.a} kcal (${s.kgSett} kg/sett)</li>`).join("")}</ul></details>` : ""}
+  </section>
+  <section class="card">
+    <h2>Misure</h2>
+    <p class="muted">Ogni 2 settimane, al mattino. Vita all'altezza dell'ombelico, braccio contratto nel punto più largo.</p>
+    <div class="row"><label class="grow">Vita (cm)<input id="vita" inputmode="decimal"></label><label class="grow">Braccio (cm)<input id="braccio" inputmode="decimal"></label></div>
+    <button class="btn" id="salvaMisure">Salva misure di oggi</button>
+    ${misure.length ? `<table><tr><th>Data</th><th>Vita</th><th>Braccio</th><th></th></tr>${misure.map((m) => `<tr><td>${bella(m.data)}</td><td>${m.vita ?? ""}</td><td>${m.braccio ?? ""}</td><td><button class="link" data-del-mis="${m.data}">×</button></td></tr>`).join("")}</table>` : ""}
+    ${misure.length && parseD(t) - parseD(misure[0].data) >= 14 * 864e5 ? `<p class="note">Sono passate 2 settimane dalle ultime misure.</p>` : ""}
+  </section>
+  <section class="card">
+    <h2>Carichi</h2>
+    <select id="exSel">${esercizi.map((e) => `<option value="${e.id}" ${e.id === ex.id ? "selected" : ""}>${esc(e.nome)}</option>`).join("")}</select>
+    ${storia.length ? `<table><tr><th>Data</th><th>Serie</th></tr>${storia.map((a) => `<tr><td>${bella(a.data)}</td><td>${a.esercizi[ex.id].map((s) => `${s.w}×${s.r}`).join(", ")}</td></tr>`).join("")}</table>` : `<p class="muted">Ancora nessuna serie registrata.</p>`}
+  </section>
+  <section class="card">
+    <h2>Creatina</h2>
+    <p>Presa ${Array.from({ length: 7 }, (_, i) => S.creatina[addDays(t, -i)] ? 1 : 0).reduce((a, b) => a + b, 0)} giorni su 7 questa settimana.</p>
+  </section>`;
+}
+function bindProgressi() {
+  $("#exSel").onchange = (e) => { esercizioStorico = e.target.value; render(); };
+  $("#salvaMisure").onclick = () => {
+    const vita = num($("#vita").value), braccio = num($("#braccio").value);
+    if (!vita && !braccio) return;
+    S.misure = S.misure.filter((m) => m.data !== oggi());
+    S.misure.push({ data: oggi(), vita, braccio }); S.misure.sort((a, b) => a.data.localeCompare(b.data));
+    save(); render();
+  };
+  document.querySelectorAll("[data-del-mis]").forEach((b) => (b.onclick = () => { S.misure = S.misure.filter((m) => m.data !== b.dataset.delMis); save(); render(); }));
+}
+
+function vImpostazioni() {
+  const ult = CFG.ultimoBackup ? new Date(CFG.ultimoBackup).toLocaleString("it-IT") : "mai";
+  return `
+  <section class="card">
+    <h2>Backup su GitHub</h2>
+    <p class="muted">Repo privato dove salvare i dati, e un token "fine-grained" con permesso Contents in lettura e scrittura solo su quel repo. Il token resta in questo telefono e non finisce nel backup.</p>
+    <label>Repo (utente/nome)<input id="repo" value="${esc(CFG.repo || "")}" placeholder="MattiaAr/palestra-dati" autocapitalize="off"></label>
+    <label>File<input id="path" value="${esc(CFG.path || "dati.json")}" autocapitalize="off"></label>
+    <label>Token<input id="token" type="password" value="${esc(CFG.token || "")}" placeholder="github_pat_..." autocapitalize="off"></label>
+    <button class="btn" id="salvaCfg">Salva e fai il backup ora</button>
+    <button class="btn ghost" id="ripristina">Ripristina dal backup</button>
+    <p class="muted">Ultimo backup riuscito: ${ult}</p>
+  </section>
+  <section class="card">
+    <h2>Obiettivi</h2>
+    <p class="muted">L'app li corregge da sola ogni 2 settimane. Cambiali a mano solo se serve.</p>
+    <div class="row"><label class="grow">Kcal (media)<input id="okcal" inputmode="numeric" value="${S.obiettivi.kcal}"></label><label class="grow">Proteine g<input id="oprot" inputmode="numeric" value="${S.obiettivi.proteine}"></label><label class="grow">Grassi g<input id="ograssi" inputmode="numeric" value="${S.obiettivi.grassi}"></label></div>
+    <button class="btn ghost" id="salvaOb">Salva obiettivi</button>
+  </section>
+  <section class="card">
+    <h2>File</h2>
+    <button class="btn ghost" id="esporta">Scarica una copia dei dati</button>
+    <label class="btn ghost filebtn">Importa da file<input type="file" id="importa" accept="application/json" hidden></label>
+  </section>
+  <section class="card"><p class="muted">Versione ${VERSIONE}</p></section>`;
+}
+function bindImpostazioni() {
+  $("#salvaCfg").onclick = async () => {
+    CFG.repo = $("#repo").value.trim(); CFG.path = $("#path").value.trim() || "dati.json"; CFG.token = $("#token").value.trim();
+    localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); shaRemoto = null;
+    try {
+      statoSync("…", "wait");
+      const remoto = await leggiRemoto();
+      if (remoto && remoto.aggiornato > S.aggiornato && confirm("Nel backup ci sono dati più recenti di quelli del telefono. Li carico?")) { S = { ...nuovoStato(), ...remoto }; save(false); }
+      await backup(); alert("Backup fatto."); render();
+    } catch (e) { statoSync("backup ✗", "err"); alert("Backup non riuscito: " + e.message); }
+  };
+  $("#ripristina").onclick = async () => {
+    try {
+      const remoto = await leggiRemoto();
+      if (!remoto) { alert("Nel repo non c'è ancora nessun backup."); return; }
+      if (!confirm(`Sostituire i dati del telefono con il backup del ${new Date(remoto.aggiornato).toLocaleString("it-IT")}?`)) return;
+      S = { ...nuovoStato(), ...remoto }; save(false); render();
+    } catch (e) { alert("Non riesco a leggere il backup: " + e.message); }
+  };
+  $("#salvaOb").onclick = () => {
+    const k = num($("#okcal").value), p = num($("#oprot").value), f = num($("#ograssi").value);
+    if (!k || !p || !f) return;
+    if (k !== S.obiettivi.kcal) S.obiettivi.storia.push({ data: oggi(), da: S.obiettivi.kcal, a: k, kgSett: "a mano" });
+    Object.assign(S.obiettivi, { kcal: k, proteine: p, grassi: f, ultimoAdattamento: oggi() }); save(); alert("Salvato.");
+  };
+  $("#esporta").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
+    a.download = `palestra-${oggi()}.json`; a.click();
+  };
+  $("#importa").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const d = JSON.parse(await f.text()); if (!d.versione) throw new Error("file non valido"); if (confirm("Sostituire i dati del telefono con questo file?")) { S = { ...nuovoStato(), ...d }; save(); render(); } }
+    catch (err) { alert("File non valido: " + err.message); }
+  };
+}
+
+const VISTE = {
+  oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
+  progressi: [vProgressi, bindProgressi], impostazioni: [vImpostazioni, bindImpostazioni]
+};
+const VERSIONE = "1.0.0";
+function render() {
+  $("#title").textContent = TITOLI[tab];
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const [v, b] = VISTE[tab];
+  $("#view").innerHTML = v();
+  document.querySelectorAll("[data-go]").forEach((x) => (x.onclick = () => vai(x.dataset.go)));
+  b();
+}
+
+// ---------- avvio ----------
+async function avvio() {
+  if (CFG.token && CFG.repo && S.allenamenti.length === 0 && Object.keys(S.pesi).length === 0) {
+    // telefono nuovo o dati cancellati: provo a recuperare il backup
+    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = { ...nuovoStato(), ...remoto }; save(false); } } catch (e) { console.warn(e); }
+  }
+  controllaAdattamento();
+  if (S.attivo) { tab = "allena"; tieniAcceso(true); }
+  render();
+  if (CFG.ultimoBackup) statoSync("backup ✓", "ok");
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+avvio();

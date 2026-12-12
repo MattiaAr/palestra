@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Palestra</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="top">
+    <h1 id="title">Oggi</h1>
+    <span id="sync" title="Stato backup"></span>
+  </header>
+  <main id="view"></main>
+  <div id="timer" hidden>
+    <span id="timer-label">Recupero</span>
+    <strong id="timer-time">0:00</strong>
+    <button id="timer-plus">+30s</button>
+    <button id="timer-stop">Stop</button>
+  </div>
+  <nav id="tabs">
+    <button data-tab="oggi">Oggi</button>
+    <button data-tab="allena">Allenamento</button>
+    <button data-tab="dieta">Dieta</button>
+    <button data-tab="progressi">Progressi</button>
+    <button data-tab="impostazioni">Altro</button>
+  </nav>
+  <script src="plan.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

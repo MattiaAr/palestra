@@ -1,0 +1,74 @@
+// Scheda, cibi e obiettivi di partenza.
+// Si modificano qui: l'app li legge all'avvio. I dati registrati restano nel telefono e nel backup.
+
+window.PIANO = {
+  // Scheda A/B, 3 sedute a settimana (si alternano: A, B, A, poi B, A, B...).
+  // Doppia progressione: quando TUTTE le serie arrivano a repMax, la volta dopo +step kg.
+  // rest = secondi di recupero dopo ogni serie.
+  sedute: {
+    A: {
+      nome: "Seduta A",
+      esercizi: [
+        { id: "squat", nome: "Squat con bilanciere", serie: 4, repMin: 6, repMax: 8, step: 2.5, rest: 150, gambe: true },
+        { id: "panca", nome: "Panca piana con bilanciere", serie: 4, repMin: 6, repMax: 8, step: 2.5, rest: 150 },
+        { id: "rematore", nome: "Rematore con bilanciere", serie: 3, repMin: 8, repMax: 10, step: 2.5, rest: 120 },
+        { id: "lento-man", nome: "Lento avanti con manubri (seduto)", serie: 3, repMin: 8, repMax: 12, step: 2, rest: 90 },
+        { id: "leg-curl", nome: "Leg curl", serie: 3, repMin: 10, repMax: 15, step: 2.5, rest: 75, gambe: true },
+        { id: "plank", nome: "Plank (secondi al posto delle ripetizioni)", serie: 3, repMin: 30, repMax: 60, step: 0, rest: 60 }
+      ]
+    },
+    B: {
+      nome: "Seduta B",
+      esercizi: [
+        { id: "stacco-rum", nome: "Stacco rumeno con bilanciere", serie: 3, repMin: 6, repMax: 8, step: 2.5, rest: 150, gambe: true },
+        { id: "panca-incl-man", nome: "Panca inclinata con manubri", serie: 3, repMin: 8, repMax: 12, step: 2, rest: 120 },
+        { id: "lat", nome: "Lat machine presa prona", serie: 3, repMin: 8, repMax: 12, step: 2.5, rest: 120 },
+        { id: "pressa", nome: "Pressa 45° o affondi bulgari", serie: 3, repMin: 10, repMax: 12, step: 5, rest: 120, gambe: true },
+        { id: "alzate-lat", nome: "Alzate laterali con manubri", serie: 3, repMin: 12, repMax: 15, step: 1, rest: 60 },
+        { id: "curl-pushdown", nome: "Curl manubri + push-down ai cavi (superserie)", serie: 2, repMin: 10, repMax: 15, step: 1, rest: 75 }
+      ]
+    }
+  },
+  ordine: ["A", "B"],
+  sedutePerSettimana: 3,
+  giorniJudo: [2, 4], // 0 = domenica, 2 = martedì, 4 = giovedì
+
+  // Obiettivi di partenza (maschio, 23 anni, 175 cm, 85 kg, smart working, 3 palestra + 2 judo).
+  // Mantenimento stimato ~2.850 kcal; obiettivo medio 2.500 kcal.
+  obiettivi: {
+    kcal: 2500,         // media settimanale
+    proteine: 170,      // g
+    grassi: 70,         // g
+    // carboidrati = resto delle calorie
+    extraAllenamento: 150,  // kcal in più nei giorni di palestra o judo
+    // nei giorni di riposo l'app toglie quanto serve per tenere la media (5 giorni attivi, 2 di riposo)
+    giorniAttivi: 5
+  },
+
+  // Adattamento ogni 14 giorni in base alla media del peso.
+  adattamento: { giorni: 14, minKgSett: 0.3, maxKgSett: 0.7, passoKcal: 125, minKcal: 2000, maxKcal: 3200 },
+
+  // Valori per 100 g, indicativi: correggili con le etichette dei prodotti che compri.
+  cibi: [
+    { id: "pollo", nome: "Petto di pollo (crudo)", kcal: 100, p: 23.3, c: 0, f: 0.8, porzione: 150 },
+    { id: "manzo", nome: "Macinato di manzo 5% (crudo)", kcal: 137, p: 21, c: 0, f: 5.5, porzione: 150 },
+    { id: "tonno", nome: "Tonno al naturale (sgocciolato)", kcal: 103, p: 24, c: 0, f: 0.8, porzione: 80 },
+    { id: "uova", nome: "Uova intere (1 uovo = 60 g)", kcal: 128, p: 12.4, c: 0, f: 8.7, porzione: 120 },
+    { id: "albume", nome: "Albume", kcal: 43, p: 10.7, c: 0.8, f: 0, porzione: 150 },
+    { id: "whey", nome: "Proteine in polvere (whey)", kcal: 380, p: 78, c: 7, f: 5, porzione: 30 },
+    { id: "yogurt", nome: "Yogurt greco 0%", kcal: 57, p: 10, c: 4, f: 0, porzione: 170 },
+    { id: "latte", nome: "Latte parzialmente scremato", kcal: 46, p: 3.3, c: 5, f: 1.6, porzione: 200 },
+    { id: "parmigiano", nome: "Parmigiano", kcal: 392, p: 33, c: 0, f: 28, porzione: 15 },
+    { id: "riso", nome: "Riso (crudo)", kcal: 332, p: 6.7, c: 80.4, f: 0.4, porzione: 80 },
+    { id: "pasta", nome: "Pasta di semola (cruda)", kcal: 353, p: 12, c: 72, f: 1.4, porzione: 90 },
+    { id: "pane", nome: "Pane comune", kcal: 275, p: 8.5, c: 57, f: 0.5, porzione: 60 },
+    { id: "avena", nome: "Fiocchi d'avena", kcal: 372, p: 13, c: 60, f: 7, porzione: 50 },
+    { id: "patate", nome: "Patate (crude)", kcal: 77, p: 2, c: 17, f: 0.1, porzione: 250 },
+    { id: "ceci", nome: "Ceci in scatola (sgocciolati)", kcal: 120, p: 7, c: 15, f: 2.5, porzione: 120 },
+    { id: "verdure", nome: "Verdure miste", kcal: 25, p: 1.5, c: 3.5, f: 0.3, porzione: 200 },
+    { id: "banana", nome: "Banana", kcal: 76, p: 1.2, c: 17, f: 0.3, porzione: 120 },
+    { id: "mela", nome: "Mela", kcal: 50, p: 0.3, c: 12, f: 0.1, porzione: 150 },
+    { id: "olio", nome: "Olio extravergine", kcal: 899, p: 0, c: 0, f: 99.9, porzione: 10 },
+    { id: "mandorle", nome: "Mandorle", kcal: 600, p: 22, c: 5, f: 52, porzione: 20 }
+  ]
+};
