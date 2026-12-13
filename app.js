@@ -622,7 +622,7 @@ function vAllenaAttivo() {
       ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
       <div class="meta">${e.serie} × ${e.repMin}-${e.repMax} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
       <div class="sets">${righe}</div>
-      ${fatte.length >= totale ? `<button class="link" data-extra="${e.id}">+ serie extra</button>` : ""}
+      <button class="link" data-extra="${e.id}">+ aggiungi una serie</button>
     </section>`;
   }).join("")}
   <button class="btn" id="addEx">+ Aggiungi un esercizio</button>
