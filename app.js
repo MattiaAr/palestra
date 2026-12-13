@@ -633,6 +633,13 @@ function bindAllena() {
   $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); render(); } };
 }
 
+// Cibi "a pezzi": nel nome c'è "(1 tigella = 60 g)". Si inseriscono a numero invece che a grammi.
+function pezzo(c) {
+  const m = /\(1 ([^=()]+?) = (\d+(?:[.,]\d+)?) ?g\)/.exec((c && c.nome) || "");
+  return m ? { nome: m[1].trim(), g: +m[2].replace(",", ".") } : null;
+}
+const plurale = (w, n) => n === 1 ? w : w.replace(/[aoe]$/, (x) => (x === "a" ? "e" : "i"));
+const nomeCorto = (c) => c.nome.replace(/\s*\(1 [^)]*\)/, "");
 function vDieta() {
   const d = dataDieta, ob = obiettiviGiorno(d), tot = totaliGiorno(d), voci = S.pasti[d] || [];
   const cibi = [...S.cibi].sort((x, y) => x.nome.localeCompare(y.nome));
@@ -648,15 +655,19 @@ function vDieta() {
     <label>Pasto<select id="pasto">${PASTI.map((p) => `<option ${p === pastoProbabile() ? "selected" : ""}>${p}</option>`).join("")}</select></label>
     <label>Cibo<input id="filtroCibo" placeholder="Cerca nei tuoi cibi…" autocomplete="off"><select id="cibo">${cibi.map((c) => `<option value="${c.id}" ${c.id === ciboScelto ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>
     <button class="btn ghost" id="nuovoCibo2">+ Cibo nuovo (cerca online o codice a barre)</button>
-    <div class="row"><label class="grow">Grammi<input id="grammi" inputmode="decimal" value="${(cibi.find((c) => c.id === ciboScelto) || cibi[0] || {}).porzione ?? ""}"></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
+    <div class="row"><label class="grow">Quantità<input id="grammi" inputmode="decimal"></label><label>&nbsp;<select id="unita"></select></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
     <p class="muted" id="anteprima"></p>
     <button class="btn ghost" id="copiaIeri">Copia i pasti del giorno prima</button>
   </section>
   ${PASTI.map((p) => {
     const v = voci.filter((x) => x.pasto === p); if (!v.length) return "";
-    return `<section class="card"><h3>${p}</h3><ul class="plain">${v.map((x) => {
-      const c = S.cibi.find((y) => y.id === x.cibo) || { nome: "(cibo eliminato)", kcal: 0, p: 0 };
-      return `<li class="row between"><span>${esc(c.nome)} · ${x.g} g</span><span class="muted">${r0(c.kcal * x.g / 100)} kcal · ${r0(c.p * x.g / 100)} P <button class="link" data-del-voce="${x.id}">×</button></span></li>`;
+    const gruppi = new Map(); // stesso cibo nello stesso pasto: una riga sola
+    for (const x of v) { const g = gruppi.get(x.cibo) || { cibo: x.cibo, g: 0, ids: [] }; g.g += x.g; g.ids.push(x.id); gruppi.set(x.cibo, g); }
+    return `<section class="card"><h3>${p}</h3><ul class="plain">${[...gruppi.values()].map((x) => {
+      const c = S.cibi.find((y) => y.id === x.cibo) || { nome: "(cibo eliminato)", kcal: 0, p: 0 }, pz = pezzo(c);
+      const n = pz ? Math.round((x.g / pz.g) * 10) / 10 : 0;
+      const q = pz ? `${String(n).replace(".", ",")} ${plurale(pz.nome, n)} (${r0(x.g)} g)` : `${r0(x.g)} g`;
+      return `<li class="row between"><span>${esc(pz ? nomeCorto(c) : c.nome)} · ${q}</span><span class="muted">${r0(c.kcal * x.g / 100)} kcal · ${r0(c.p * x.g / 100)} P <button class="link" data-del-voce="${x.ids.join(",")}">×</button></span></li>`;
     }).join("")}</ul></section>`;
   }).join("")}
   <section class="card">
@@ -673,14 +684,22 @@ function bindDieta() {
   $("#tipoD").onclick = () => { S.tipoGiorno[d] = giornoAttivo(d) ? "riposo" : "attivo"; save(); render(); };
   $("#prima").onclick = () => { dataDieta = addDays(d, -1); render(); };
   $("#dopo").onclick = () => { dataDieta = addDays(d, 1); render(); };
+  const grammi = () => { const q = num($("#grammi").value) || 0, c = S.cibi.find((x) => x.id === $("#cibo").value); return $("#unita").value === "pz" && c ? q * (pezzo(c) || { g: c.porzione }).g : q; };
+  const preparaUnita = () => {
+    const c = S.cibi.find((x) => x.id === $("#cibo").value); if (!c) return;
+    const pz = pezzo(c);
+    $("#unita").innerHTML = pz ? `<option value="pz">${esc(plurale(pz.nome, 2))}</option><option value="g">grammi</option>` : `<option value="g">grammi</option><option value="pz">porzioni da ${c.porzione} g</option>`;
+    $("#grammi").value = pz ? 1 : c.porzione;
+  };
+  $("#unita").onchange = () => { const c = S.cibi.find((x) => x.id === $("#cibo").value); if (c) $("#grammi").value = $("#unita").value === "pz" ? 1 : (pezzo(c) || { g: c.porzione }).g; anteprima(); };
   const anteprima = () => {
-    const c = S.cibi.find((x) => x.id === $("#cibo").value), g = num($("#grammi").value) || 0;
+    const c = S.cibi.find((x) => x.id === $("#cibo").value), g = grammi();
     $("#anteprima").textContent = c ? `${r0(c.kcal * g / 100)} kcal · P ${r1(c.p * g / 100)} · C ${r1(c.c * g / 100)} · G ${r1(c.f * g / 100)}` : "";
   };
-  $("#cibo").onchange = () => { ciboScelto = $("#cibo").value; const c = S.cibi.find((x) => x.id === $("#cibo").value); if (c) $("#grammi").value = c.porzione; anteprima(); };
-  $("#grammi").oninput = anteprima; anteprima();
+  $("#cibo").onchange = () => { ciboScelto = $("#cibo").value; const c = S.cibi.find((x) => x.id === $("#cibo").value); preparaUnita(); anteprima(); };
+  $("#grammi").oninput = anteprima; preparaUnita(); anteprima();
   $("#aggiungi").onclick = () => {
-    const g = num($("#grammi").value); if (!g) return;
+    const g = Math.round(grammi() * 10) / 10; if (!g) return;
     (S.pasti[d] = S.pasti[d] || []).push({ id: uid(), cibo: $("#cibo").value, g, pasto: $("#pasto").value });
     save(); render();
   };
@@ -689,7 +708,7 @@ function bindDieta() {
     if (!ieri.length) { alert("Il giorno prima non c'è niente da copiare."); return; }
     S.pasti[d] = [...(S.pasti[d] || []), ...ieri.map((x) => ({ ...x, id: uid() }))]; save(); render();
   };
-  document.querySelectorAll("[data-del-voce]").forEach((b) => (b.onclick = () => { S.pasti[d] = S.pasti[d].filter((x) => x.id !== b.dataset.delVoce); segnaCancellato(b.dataset.delVoce); save(); render(); }));
+  document.querySelectorAll("[data-del-voce]").forEach((b) => (b.onclick = () => { const ids = b.dataset.delVoce.split(","); S.pasti[d] = S.pasti[d].filter((x) => !ids.includes(x.id)); ids.forEach(segnaCancellato); save(); render(); }));
   document.querySelectorAll("[data-edit-cibo]").forEach((b) => (b.onclick = () => modificaCibo(S.cibi.find((c) => c.id === b.dataset.editCibo))));
   $("#nuovoCibo").onclick = () => modificaCibo(null);
   $("#nuovoCibo2").onclick = () => modificaCibo(null);
@@ -1243,7 +1262,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.10.2";
+const VERSIONE = "1.11.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
