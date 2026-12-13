@@ -317,14 +317,26 @@ function tickTimer() {
     setTimeout(() => { if (Date.now() >= timerFine) $("#timer").hidden = true; }, 4000);
   }
 }
+// Il browser blocca l'audio creato senza un tocco: il contesto si crea e si sblocca al primo tocco sullo schermo.
+let audioCtx = null;
+function sbloccaAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) { /* audio non disponibile */ }
+}
+document.addEventListener("pointerdown", sbloccaAudio, { passive: true });
 function bip() {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.35].forEach((t) => {
+    sbloccaAudio(); if (!audioCtx) return;
+    const ctx = audioCtx;
+    [0, 0.3, 0.6].forEach((t, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
+      o.type = "square"; o.frequency.value = i === 2 ? 1320 : 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.6, ctx.currentTime + t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + (i === 2 ? 0.45 : 0.2));
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.5);
     });
   } catch (e) { /* audio non disponibile */ }
 }
@@ -1290,7 +1302,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.15.0";
+const VERSIONE = "1.16.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
