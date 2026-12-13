@@ -39,7 +39,8 @@ function nuovoStato() {
     tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
     giorniOff: Object.fromEntries(P.giorniJudo.map((g) => [g, "Judo"])), // giorno settimana -> etichetta
     giustifiche: {},  // data -> tipo
-    judo: {},         // data -> "fatto" | "malato" | "infortunio" | "chiuso"
+    judo: {},
+    oraCreatina: "09:00",         // data -> "fatto" | "malato" | "infortunio" | "chiuso"
     aggiornato: Date.now()
   };
 }
@@ -175,6 +176,32 @@ function bindCalendario() {
     if (b.dataset.giust) S.giustifiche[giornoScelto] = b.dataset.giust; else delete S.giustifiche[giornoScelto];
     save(); render();
   }));
+}
+
+// ---------- creatina ----------
+function streakCreatina() {
+  const t = oggi();
+  let d = S.creatina[t] ? t : addDays(t, -1), cur = 0;
+  while (S.creatina[d]) { cur++; d = addDays(d, -1); }
+  const giorni = Object.keys(S.creatina).sort();
+  let best = 0, run = 0, prec = null;
+  for (const g of giorni) { run = prec && addDays(prec, 1) === g ? run + 1 : 1; best = Math.max(best, run); prec = g; }
+  return { cur, best };
+}
+function creatinaInRitardo() {
+  const ora = new Date().toTimeString().slice(0, 5);
+  return !S.creatina[oggi()] && ora >= (S.oraCreatina || "09:00");
+}
+function scaricaPromemoria() {
+  const [h, m] = (S.oraCreatina || "09:00").split(":");
+  const d = new Date(); const z = (n) => String(n).padStart(2, "0");
+  const inizio = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}T${z(h)}${z(m)}00`;
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Palestra//IT", "BEGIN:VEVENT", `UID:creatina-${Date.now()}@palestra`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
+    `DTSTART:${inizio}`, "DURATION:PT5M", "RRULE:FREQ=DAILY", "SUMMARY:💊 Creatina 5 g", "DESCRIPTION:Prendila e segnala nell'app Palestra.",
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Creatina 5 g", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  a.download = "promemoria-creatina.ics"; a.click();
 }
 
 // ---------- dieta ----------
@@ -381,7 +408,7 @@ function vOggi() {
   <section class="card">${anello(tot, ob)}</section>
   <section class="card">${MACRO(tot, ob)}<button class="btn" data-go="dieta">+ Aggiungi pasto</button></section>
   <section class="card quick">
-    <button class="q-item q-crea ${S.creatina[t] ? "done" : ""}" id="creatina"><span class="q-ico">${S.creatina[t] ? "✓" : ""}</span><span><b>Creatina 5 g</b><small>${S.creatina[t] ? "presa oggi" : "tocca quando la prendi"}</small></span></button>
+    <button class="q-item q-crea ${S.creatina[t] ? "done" : creatinaInRitardo() ? "late" : ""}" id="creatina"><span class="q-ico">${S.creatina[t] ? "✓" : ""}</span><span><b>Creatina 5 g</b><small>${S.creatina[t] ? "presa oggi" : creatinaInRitardo() ? "è ora di prenderla" : "tocca quando la prendi"}</small>${streakCreatina().cur ? `<small class="streak">🔥 ${streakCreatina().cur} ${streakCreatina().cur === 1 ? "giorno" : "giorni"} di fila</small>` : ""}</span></button>
     <div class="q-item q-peso">
       <label class="q-weight"><input id="peso" inputmode="decimal" value="${S.pesi[t] != null ? String(S.pesi[t]).replace(".", ",") : ""}" placeholder="—"><small>kg stamattina</small></label>
       <div class="q-avg">${m7 ? `media 7g <b>${String(r1(m7.media)).replace(".", ",")}</b>` : ""}${diff !== null && diff !== 0 ? `<span class="${diff < 0 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${String(Math.abs(diff)).replace(".", ",")}</span>` : ""}</div>
@@ -618,7 +645,8 @@ function vProgressi() {
     ${storia.length ? `<table><tr><th>Data</th><th>Serie</th></tr>${storia.map((a) => `<tr><td>${bella(a.data)}</td><td>${a.esercizi[ex.id].map((s) => `${s.w}×${s.r}`).join(", ")}</td></tr>`).join("")}</table>` : `<p class="muted">Ancora nessuna serie registrata.</p>`}
   </section>
   <section class="card">
-    <h2>Creatina</h2>
+    <div class="row between"><h2>Creatina</h2><span class="streak-big">🔥 ${streakCreatina().cur}</span></div>
+    <p class="muted">Giorni di fila. Record: ${streakCreatina().best}.</p>
     <p>Presa ${Array.from({ length: 7 }, (_, i) => S.creatina[addDays(t, -i)] ? 1 : 0).reduce((a, b) => a + b, 0)} giorni su 7 questa settimana.</p>
   </section>`;
 }
@@ -650,6 +678,11 @@ function vImpostazioni() {
     <p class="muted">Ultimo backup riuscito: ${ult}</p>
   </section>
   <section class="card">
+    <h2>Promemoria creatina</h2>
+    <p class="muted">Dopo quest'ora, se non l'hai segnata, la creatina in Oggi diventa arancione. Per avere la notifica anche ad app chiusa, aggiungi il promemoria al calendario del telefono.</p>
+    <div class="row"><label class="grow">Ora<input type="time" id="oraCrea" value="${S.oraCreatina || "09:00"}"></label><button class="btn small" id="icsCrea">Aggiungi al calendario</button></div>
+  </section>
+  <section class="card">
     <h2>Giorni fissi senza palestra</h2>
     <p class="muted">Questi giorni non pesano sulla streak. I giorni di judo contano come giorni attivi per la dieta.</p>
     ${[1, 2, 3, 4, 5, 6, 0].map((g) => `<div class="row between off-row"><span>${GIORNI[g][0].toUpperCase() + GIORNI[g].slice(1)}</span><select data-off="${g}">${["", "Judo", "Off"].map((v) => `<option value="${v}" ${(S.giorniOff[g] || "") === v ? "selected" : ""}>${v || "—"}</option>`).join("")}</select></div>`).join("")}
@@ -671,6 +704,8 @@ function vImpostazioni() {
   <section class="card"><p class="muted">Versione ${VERSIONE}</p></section>`;
 }
 function bindImpostazioni() {
+  $("#oraCrea").onchange = (e) => { S.oraCreatina = e.target.value || "09:00"; save(); };
+  $("#icsCrea").onclick = () => { S.oraCreatina = $("#oraCrea").value || "09:00"; save(); scaricaPromemoria(); };
   document.querySelectorAll("[data-off]").forEach((sel) => (sel.onchange = () => {
     if (sel.value) S.giorniOff[sel.dataset.off] = sel.value; else delete S.giorniOff[sel.dataset.off];
     save();
@@ -964,7 +999,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.5.1";
+const VERSIONE = "1.6.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
