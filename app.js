@@ -217,6 +217,14 @@ async function backup() {
   statoSync("backup ✓", "ok");
 }
 window.addEventListener("online", programmaBackup);
+function spiegaErrore(e) {
+  const m = e.message || String(e);
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return m + ". La richiesta a GitHub è stata bloccata prima di arrivare: controlla la connessione e prova a disattivare l'eventuale blocco pubblicità per questo sito.";
+  if (/GitHub 401/.test(m)) return "token non valido o scaduto.";
+  if (/GitHub 403/.test(m)) return "il token non ha il permesso Contents in scrittura su questo repo.";
+  if (/GitHub 404/.test(m)) return "repo non trovato, oppure il token non ha accesso a questo repo.";
+  return m;
+}
 
 // ---------- viste ----------
 let tab = "oggi", dataDieta = oggi(), esercizioStorico = null;
@@ -494,7 +502,7 @@ function vImpostazioni() {
   <section class="card">
     <h2>Backup su GitHub</h2>
     <p class="muted">Repo privato dove salvare i dati, e un token "fine-grained" con permesso Contents in lettura e scrittura solo su quel repo. Il token resta in questo telefono e non finisce nel backup.</p>
-    <label>Repo (utente/nome)<input id="repo" value="${esc(CFG.repo || "")}" placeholder="MattiaAr/palestra-dati" autocapitalize="off"></label>
+    <label>Repo (utente/nome)<input id="repo" value="${esc(CFG.repo || "MattiaAr/palestra-dati")}" autocapitalize="off"></label>
     <label>File<input id="path" value="${esc(CFG.path || "dati.json")}" autocapitalize="off"></label>
     <label>Token<input id="token" type="password" value="${esc(CFG.token || "")}" placeholder="github_pat_..." autocapitalize="off"></label>
     <button class="btn" id="salvaCfg">Salva e fai il backup ora</button>
@@ -516,14 +524,16 @@ function vImpostazioni() {
 }
 function bindImpostazioni() {
   $("#salvaCfg").onclick = async () => {
-    CFG.repo = $("#repo").value.trim(); CFG.path = $("#path").value.trim() || "dati.json"; CFG.token = $("#token").value.trim();
+    CFG.repo = $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "");
+    if (!/^[\w.-]+\/[\w.-]+$/.test(CFG.repo)) { alert("Scrivi il repo come utente/nome, per esempio MattiaAr/palestra-dati"); return; }
+    if (!$("#token").value.trim()) { alert("Manca il token."); return; } CFG.path = $("#path").value.trim() || "dati.json"; CFG.token = $("#token").value.trim();
     localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); shaRemoto = null;
     try {
       statoSync("…", "wait");
       const remoto = await leggiRemoto();
       if (remoto && remoto.aggiornato > S.aggiornato && confirm("Nel backup ci sono dati più recenti di quelli del telefono. Li carico?")) { S = { ...nuovoStato(), ...remoto }; save(false); }
       await backup(); alert("Backup fatto."); render();
-    } catch (e) { statoSync("backup ✗", "err"); alert("Backup non riuscito: " + e.message); }
+    } catch (e) { statoSync("backup ✗", "err"); alert("Backup non riuscito: " + spiegaErrore(e)); }
   };
   $("#ripristina").onclick = async () => {
     try {
@@ -531,7 +541,7 @@ function bindImpostazioni() {
       if (!remoto) { alert("Nel repo non c'è ancora nessun backup."); return; }
       if (!confirm(`Sostituire i dati del telefono con il backup del ${new Date(remoto.aggiornato).toLocaleString("it-IT")}?`)) return;
       S = { ...nuovoStato(), ...remoto }; save(false); render();
-    } catch (e) { alert("Non riesco a leggere il backup: " + e.message); }
+    } catch (e) { alert("Non riesco a leggere il backup: " + spiegaErrore(e)); }
   };
   $("#salvaOb").onclick = () => {
     const k = num($("#okcal").value), p = num($("#oprot").value), f = num($("#ograssi").value);
@@ -555,7 +565,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.0.0";
+const VERSIONE = "1.0.1";
 function render() {
   $("#title").textContent = TITOLI[tab];
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
