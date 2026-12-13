@@ -104,3 +104,26 @@ nav#tabs { position:fixed; bottom:0; left:0; right:0; display:flex; padding:8px 
 nav#tabs button { flex:1; background:none; border:0; color:var(--mut); display:flex; flex-direction:column; align-items:center; gap:3px; font-size:11px; font-weight:500; padding:4px 0; }
 nav#tabs svg { width:24px; height:24px; fill:currentColor; } nav#tabs button.on { color:var(--acc); }
 .hero + .macro { margin-top:18px; }
+
+/* streak e calendario */
+.streak { color:var(--warn); font-weight:600; }
+.streak-big { font-size:24px; font-weight:800; }
+.cal { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.cal-row { display:grid; grid-template-columns:38px repeat(7,1fr) 38px; gap:6px; align-items:center; justify-items:center; }
+.cal-row.head span { font-size:11px; color:var(--mut); }
+.cal-w { font-size:11px; color:var(--mut); justify-self:start; }
+.cal-s { font-size:12px; font-weight:700; color:var(--mut); justify-self:end; }
+.cal-s.ok { color:var(--acc); } .cal-s.giustificata { color:var(--cc); } .cal-s.mancata { color:var(--err); }
+.dot { width:26px; height:26px; border-radius:50%; border:0; padding:0; background:var(--track); font-size:11px; font-weight:700; color:var(--txt); display:inline-grid; place-items:center; }
+.dot.gym { background:var(--acc); color:var(--onacc); }
+.dot.judo { background:transparent; box-shadow:inset 0 0 0 2px var(--cc); }
+.dot.giust { background:#8c7ae6; color:#1a1433; }
+.dot.off { background:transparent; box-shadow:inset 0 0 0 1px var(--line); }
+.dot.fut { opacity:.3; } .dot.oggi { outline:2px solid var(--txt); outline-offset:2px; } .dot.sel { outline:2px solid var(--warn); outline-offset:2px; }
+.legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; font-size:12px; color:var(--mut); }
+.legend span { display:flex; align-items:center; gap:6px; } .legend .dot { width:12px; height:12px; }
+.giorno-panel { margin-top:12px; padding:12px; border-radius:12px; background:var(--input); }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.chip { border:1px solid var(--line); background:transparent; border-radius:99px; padding:7px 12px; font-size:13px; color:var(--mut); }
+.chip.on { color:var(--onacc); background:var(--acc); border-color:var(--acc); }
+.off-row { padding:4px 0; } .off-row select { width:120px; margin:0; padding:8px; font-size:15px; }

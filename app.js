@@ -37,6 +37,8 @@ function nuovoStato() {
     misure: [],       // [{data, vita, braccio}]
     creatina: {},     // data -> true
     tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
+    giorniOff: Object.fromEntries(P.giorniJudo.map((g) => [g, "Judo"])), // giorno settimana -> etichetta
+    giustifiche: {},  // data -> tipo
     aggiornato: Date.now()
   };
 }
@@ -82,16 +84,84 @@ function sedutaSettimana(data = oggi()) {
   return S.allenamenti.filter((a) => a.data >= ini && a.data <= addDays(ini, 6)).length;
 }
 function avvisoGambe(seduta) {
-  const ieri = parseD(addDays(oggi(), -1)).getDay();
-  if (!P.giorniJudo.includes(ieri)) return "";
+  if (!isJudo(addDays(oggi(), -1))) return "";
   if (!P.sedute[seduta].esercizi.some((e) => e.gambe)) return "";
   return "Ieri hai fatto judo: le gambe potrebbero essere ancora stanche. Se lo squat o lo stacco non salgono, resta sul carico della volta scorsa.";
+}
+
+// ---------- giorni off, giustificativi, streak ----------
+const TIPI_GIUST = { infortunio: "Infortunio", malattia: "Malattia", vacanza: "Vacanza", lavoro: "Lavoro", altro: "Altro" };
+const REGOLA_GIUST = "congela"; // settimana giustificata: "congela" | "riuscita" | "rompe"
+const offDi = (data) => S.giorniOff[parseD(data).getDay()] || "";
+const isJudo = (data) => /judo/i.test(offDi(data));
+function allenatoIl(data) { return S.allenamenti.filter((a) => a.data === data).length; }
+function settimana(ini) {
+  let sedute = 0, liberi = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(ini, i);
+    sedute += allenatoIl(d);
+    if (!offDi(d) && !S.giustifiche[d]) liberi++;
+  }
+  const obiettivo = P.sedutePerSettimana, richieste = Math.min(obiettivo, liberi);
+  const inCorso = addDays(ini, 6) >= oggi();
+  let stato;
+  if (sedute >= obiettivo) stato = "ok";
+  else if (richieste < obiettivo && sedute >= richieste && !inCorso) stato = "giustificata";
+  else if (inCorso) stato = "incorso";
+  else stato = "mancata";
+  return { ini, sedute, richieste, stato, inCorso };
+}
+function streak() {
+  const primi = [S.creato, ...S.allenamenti.map((a) => a.data)].sort();
+  let cur = 0, best = 0;
+  for (let w = inizioSettimana(primi[0]); w <= inizioSettimana(oggi()); w = addDays(w, 7)) {
+    const st = settimana(w).stato;
+    if (st === "ok" || (st === "giustificata" && REGOLA_GIUST === "riuscita")) cur++;
+    else if (st === "incorso" || (st === "giustificata" && REGOLA_GIUST === "congela")) { /* resta uguale */ }
+    else cur = 0;
+    best = Math.max(best, cur);
+  }
+  return { cur, best };
+}
+let giornoScelto = null;
+function calendario(settimane = 12) {
+  const t = oggi(), ultima = inizioSettimana(t);
+  let righe = "";
+  for (let k = settimane - 1; k >= 0; k--) {
+    const ini = addDays(ultima, -7 * k), st = settimana(ini);
+    let celle = "";
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(ini, i), cls = [];
+      if (allenatoIl(d)) cls.push("gym"); else if (S.giustifiche[d]) cls.push("giust"); else if (isJudo(d)) cls.push("judo"); else if (offDi(d)) cls.push("off");
+      if (d > t) cls.push("fut"); if (d === t) cls.push("oggi"); if (d === giornoScelto) cls.push("sel");
+      celle += `<button class="dot ${cls.join(" ")}" data-giorno="${d}" ${d > t ? "disabled" : ""} title="${bella(d)}">${S.giustifiche[d] && !allenatoIl(d) ? TIPI_GIUST[S.giustifiche[d]][0] : ""}</button>`;
+    }
+    const primo = inizioSettimana([S.creato, ...S.allenamenti.map((a) => a.data)].sort()[0]);
+    const badge = ini < primo ? "" : { ok: "✓", giustificata: "❄", mancata: "✕", incorso: `${st.sedute}/${P.sedutePerSettimana}` }[st.stato];
+    righe += `<div class="cal-row"><span class="cal-w">${parseD(ini).getDate()}/${parseD(ini).getMonth() + 1}</span>${celle}<span class="cal-s ${st.stato}">${badge}</span></div>`;
+  }
+  return `<div class="cal"><div class="cal-row head"><span class="cal-w"></span>${["L", "M", "M", "G", "V", "S", "D"].map((g) => `<span>${g}</span>`).join("")}<span class="cal-s"></span></div>${righe}</div>
+  <div class="legend"><span><i class="dot gym"></i>palestra</span><span><i class="dot judo"></i>judo</span><span><i class="dot giust"></i>giustificato</span><span><i class="dot off"></i>off</span></div>
+  ${giornoScelto ? pannelloGiorno(giornoScelto) : `<p class="muted">Tocca un giorno per segnare un giustificativo.</p>`}`;
+}
+function pannelloGiorno(d) {
+  const g = S.giustifiche[d];
+  return `<div class="giorno-panel"><b>${bella(d)}</b>${allenatoIl(d) ? ` <span class="muted">· allenamento fatto</span>` : ""}
+    <div class="chips">${Object.entries(TIPI_GIUST).map(([k, v]) => `<button class="chip ${g === k ? "on" : ""}" data-giust="${k}">${v}</button>`).join("")}
+    ${g ? `<button class="chip" data-giust="">Togli</button>` : ""}</div></div>`;
+}
+function bindCalendario() {
+  document.querySelectorAll("[data-giorno]").forEach((b) => (b.onclick = () => { giornoScelto = giornoScelto === b.dataset.giorno ? null : b.dataset.giorno; render(); }));
+  document.querySelectorAll("[data-giust]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.giust) S.giustifiche[giornoScelto] = b.dataset.giust; else delete S.giustifiche[giornoScelto];
+    save(); render();
+  }));
 }
 
 // ---------- dieta ----------
 function giornoAttivo(data) {
   if (S.tipoGiorno[data]) return S.tipoGiorno[data] === "attivo";
-  if (P.giorniJudo.includes(parseD(data).getDay())) return true;
+  if (isJudo(data)) return true;
   return S.allenamenti.some((a) => a.data === data) || (S.attivo && S.attivo.data === data);
 }
 function obiettiviGiorno(data) {
@@ -270,7 +340,7 @@ function vOggi() {
     </div>
   </section>
   <section class="card next">
-    <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${P.sedute[S.attivo ? S.attivo.seduta : ps].nome}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small></div></div>
+    <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${P.sedute[S.attivo ? S.attivo.seduta : ps].nome}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small>${streak().cur ? `<small class="streak">🔥 ${streak().cur} ${streak().cur === 1 ? "settimana" : "settimane"}</small>` : ""}</div></div>
     ${!S.attivo && avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
     ${S.attivo ? "" : `<ul class="exlist">${esercizi.slice(0, 3).map((e) => { const sg = suggerimento(e); return `<li>${esc(e.nome)} <span>${e.serie}×${e.repMin}-${e.repMax}${sg.w ? ` · ${sg.w} kg` : ""}</span></li>`; }).join("")}${esercizi.length > 3 ? `<li class="more">+${esercizi.length - 3} esercizi</li>` : ""}</ul>`}
     <button class="btn primary" data-go="allena">${S.attivo ? "Riprendi allenamento" : fattoOggi ? "Vedi allenamento" : "Inizia allenamento"}</button>
@@ -465,7 +535,13 @@ function vProgressi() {
   const ex = esercizi.find((e) => e.id === esercizioStorico) || esercizi[0];
   const storia = S.allenamenti.filter((a) => a.esercizi[ex.id] && a.esercizi[ex.id].length).slice(-12).reverse();
   const misure = [...S.misure].reverse();
+  const sk = streak();
   return `
+  <section class="card">
+    <div class="row between"><h2>Streak</h2><span class="streak-big">🔥 ${sk.cur}</span></div>
+    <p class="muted">Settimane di fila con ${P.sedutePerSettimana} sedute. Record: ${sk.best}. Le settimane giustificate ${REGOLA_GIUST === "congela" ? "la congelano" : REGOLA_GIUST === "riuscita" ? "contano come riuscite" : "non la salvano"}.</p>
+    ${calendario()}
+  </section>
   <section class="card">
     <h2>Peso</h2>
     ${graficoPeso()}
@@ -492,6 +568,7 @@ function vProgressi() {
   </section>`;
 }
 function bindProgressi() {
+  bindCalendario();
   $("#exSel").onchange = (e) => { esercizioStorico = e.target.value; render(); };
   $("#salvaMisure").onclick = () => {
     const vita = num($("#vita").value), braccio = num($("#braccio").value);
@@ -517,6 +594,11 @@ function vImpostazioni() {
     <p class="muted">Ultimo backup riuscito: ${ult}</p>
   </section>
   <section class="card">
+    <h2>Giorni fissi senza palestra</h2>
+    <p class="muted">Questi giorni non pesano sulla streak. I giorni di judo contano come giorni attivi per la dieta.</p>
+    ${[1, 2, 3, 4, 5, 6, 0].map((g) => `<div class="row between off-row"><span>${GIORNI[g][0].toUpperCase() + GIORNI[g].slice(1)}</span><select data-off="${g}">${["", "Judo", "Off"].map((v) => `<option value="${v}" ${(S.giorniOff[g] || "") === v ? "selected" : ""}>${v || "—"}</option>`).join("")}</select></div>`).join("")}
+  </section>
+  <section class="card">
     <h2>Obiettivi</h2>
     <p class="muted">L'app li corregge da sola ogni 2 settimane. Cambiali a mano solo se serve.</p>
     <div class="row"><label class="grow">Kcal (media)<input id="okcal" inputmode="numeric" value="${S.obiettivi.kcal}"></label><label class="grow">Proteine g<input id="oprot" inputmode="numeric" value="${S.obiettivi.proteine}"></label><label class="grow">Grassi g<input id="ograssi" inputmode="numeric" value="${S.obiettivi.grassi}"></label></div>
@@ -530,6 +612,10 @@ function vImpostazioni() {
   <section class="card"><p class="muted">Versione ${VERSIONE}</p></section>`;
 }
 function bindImpostazioni() {
+  document.querySelectorAll("[data-off]").forEach((sel) => (sel.onchange = () => {
+    if (sel.value) S.giorniOff[sel.dataset.off] = sel.value; else delete S.giorniOff[sel.dataset.off];
+    save();
+  }));
   $("#salvaCfg").onclick = async () => {
     CFG.repo = $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "");
     if (!/^[\w.-]+\/[\w.-]+$/.test(CFG.repo)) { alert("Scrivi il repo come utente/nome, per esempio MattiaAr/palestra-dati"); return; }
@@ -572,7 +658,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.1.0";
+const VERSIONE = "1.2.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
