@@ -114,14 +114,16 @@ function ultimeSerie(exId, primaDi) {
   }
   return null;
 }
+const rip = (e) => (e.repMin === e.repMax ? String(e.repMax) : `${rip(e)}`);
 function suggerimento(ex) {
   const u = ultimeSerie(ex.id, S.attivo && S.attivo.id);
-  if (!u) return { w: null, motivo: "Prima volta: scegli un carico con cui arrivi a " + ex.repMin + "-" + ex.repMax + " ripetizioni pulite." };
+  if (!u) return { w: null, motivo: `Prima volta: scegli un carico con cui fai ${rip(ex)} ripetizioni pulite.` };
   const w = Math.max(...u.serie.map((s) => s.w || 0));
   const tutte = u.serie.length >= ex.serie && u.serie.every((s) => s.r >= ex.repMax);
-  if (tutte && ex.step > 0) return { w: r1(w + ex.step), motivo: `Hai chiuso tutte le serie a ${ex.repMax}: sali a ${r1(w + ex.step)} kg.`, u };
-  if (tutte && ex.step === 0) return { w, motivo: "Hai chiuso tutto al massimo: aggiungi tempo o difficoltà.", u };
-  return { w, motivo: `Resta a ${w} kg finché tutte le serie arrivano a ${ex.repMax}.`, u };
+  const crollo = u.serie.some((s) => s.r < ex.repMin - 2);
+  if (tutte && ex.step > 0) return { w: r1(w + ex.step), motivo: `Tutte le serie a ${ex.repMax} pulite: sali a ${r1(w + ex.step)} kg.`, u };
+  if (crollo && ex.step > 0 && w - ex.step > 0) return { w: r1(w - ex.step), motivo: `L'ultima volta qualche serie è scesa sotto ${ex.repMin - 2}: scendi a ${r1(w - ex.step)} kg.`, u };
+  return { w, motivo: `Resta a ${w} kg finché tutte le serie arrivano a ${ex.repMax} pulite. Segna solo le ripetizioni fatte bene.`, u };
 }
 function sedutaSettimana(data = oggi()) {
   const ini = inizioSettimana(data);
@@ -558,7 +560,7 @@ function vOggi() {
   <section class="card next">
     <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${esc(P.sedute[S.attivo ? S.attivo.seduta : ps].nome)}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small>${streak().cur ? `<small class="streak">🔥 ${streak().cur} ${streak().cur === 1 ? "settimana" : "settimane"}</small>` : ""}</div></div>
     ${!S.attivo && avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
-    ${S.attivo ? "" : `<ul class="exlist">${esercizi.slice(0, 3).map((e) => { const sg = suggerimento(e); return `<li>${esc(e.nome)} <span>${e.serie}×${e.repMin}-${e.repMax}${sg.w ? ` · ${sg.w} kg` : ""}</span></li>`; }).join("")}${esercizi.length > 3 ? `<li class="more">+${esercizi.length - 3} esercizi</li>` : ""}</ul>`}
+    ${S.attivo ? "" : `<ul class="exlist">${esercizi.slice(0, 3).map((e) => { const sg = suggerimento(e); return `<li>${esc(e.nome)} <span>${e.serie}×${rip(e)}${sg.w ? ` · ${sg.w} kg` : ""}</span></li>`; }).join("")}${esercizi.length > 3 ? `<li class="more">+${esercizi.length - 3} esercizi</li>` : ""}</ul>`}
     <button class="btn primary" data-go="allena">${S.attivo ? "Riprendi allenamento" : fattoOggi ? "Vedi allenamento" : "Inizia allenamento"}</button>
   </section>`;
 }
@@ -580,13 +582,13 @@ function vAllena() {
   <section class="card">
     <h2>Prossima: ${esc(P.sedute[ps].nome)}</h2>
     ${avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
-    <ul class="plain">${P.sedute[ps].esercizi.map((e) => { const s = suggerimento(e); return `<li><strong>${esc(e.nome)}</strong><br><span class="muted">${e.serie} × ${e.repMin}-${e.repMax}${s.w ? ` · ${s.w} kg` : ""}</span></li>`; }).join("")}</ul>
+    <ul class="plain">${P.sedute[ps].esercizi.map((e) => { const s = suggerimento(e); return `<li><strong>${esc(e.nome)}</strong><br><span class="muted">${e.serie} × ${rip(e)}${s.w ? ` · ${s.w} kg` : ""}</span></li>`; }).join("")}</ul>
     <button class="btn" data-start="${ps}">Inizia ${esc(P.sedute[ps].nome)}</button>
     ${P.ordine.filter((x) => x !== ps).map((x) => `<button class="btn ghost" data-start="${x}">Fai invece ${esc(P.sedute[x].nome)}</button>`).join("")}
   </section>
   <section class="card">
     <h2>La tua scheda</h2>
-    ${P.ordine.map((k) => `<h3 class="sez" style="margin-top:12px">${esc(P.sedute[k].nome)}</h3><ul class="plain ex-edit">${P.sedute[k].esercizi.map((e, i) => `<li><span>${esc(e.nome)}<small>${e.serie} × ${e.repMin}-${e.repMax} · ${e.rest}s</small></span><span class="ex-btns"><button data-su="${k}:${i}" ${i ? "" : "disabled"}>↑</button><button data-giu="${k}:${i}" ${i < P.sedute[k].esercizi.length - 1 ? "" : "disabled"}>↓</button><button data-modex="${k}:${i}">✎</button></span></li>`).join("")}</ul>
+    ${P.ordine.map((k) => `<h3 class="sez" style="margin-top:12px">${esc(P.sedute[k].nome)}</h3><ul class="plain ex-edit">${P.sedute[k].esercizi.map((e, i) => `<li><span>${esc(e.nome)}<small>${e.serie} × ${rip(e)} · ${e.rest}s</small></span><span class="ex-btns"><button data-su="${k}:${i}" ${i ? "" : "disabled"}>↑</button><button data-giu="${k}:${i}" ${i < P.sedute[k].esercizi.length - 1 ? "" : "disabled"}>↓</button><button data-modex="${k}:${i}">✎</button></span></li>`).join("")}</ul>
       <button class="btn ghost" data-nuovoex="${k}">+ Aggiungi esercizio a ${esc(P.sedute[k].nome)}</button>`).join("")}
   </section>
   <section class="card">
@@ -614,13 +616,13 @@ function vAllenaAttivo() {
       righe += f
         ? `<div class="set done"><span class="n">${i + 1}</span><span class="w">${f.w} kg</span><span class="r">× ${f.r}</span><button class="ok" data-undo="${e.id}:${i}" title="annulla">✓</button></div>`
         : i === fatte.length
-          ? `<div class="set cur"><span class="n">${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${e.repMin}-${e.repMax}"><button class="go" data-set="${e.id}">✓</button></div>`
-          : `<div class="set todo"><span class="n">${i + 1}</span><span class="w">${fatte.length ? fatte[fatte.length - 1].w : s.w ?? "—"} kg</span><span class="r">${e.repMin}-${e.repMax}</span><span></span></div>`;
+          ? `<div class="set cur"><span class="n">${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${rip(e)}"><button class="go" data-set="${e.id}">✓</button></div>`
+          : `<div class="set todo"><span class="n">${i + 1}</span><span class="w">${fatte.length ? fatte[fatte.length - 1].w : s.w ?? "—"} kg</span><span class="r">${rip(e)}</span><span></span></div>`;
     }
     return `<section class="card ex ${fatto ? "complete" : ""} ${e === corrente ? "active" : ""}">
       <div class="ex-head"><h3>${esc(e.nome)}</h3>${tag}</div>
       ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
-      <div class="meta">${e.serie} × ${e.repMin}-${e.repMax} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
+      <div class="meta">${e.serie} × ${rip(e)} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
       <div class="sets">${righe}</div>
       <button class="link" data-extra="${e.id}">+ aggiungi una serie</button>
     </section>`;
@@ -1302,7 +1304,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.16.0";
+const VERSIONE = "1.17.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

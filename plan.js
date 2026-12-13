@@ -3,7 +3,7 @@
 
 window.PIANO = {
   // Scheda divisa per gruppi sui macchinari, 3 sedute a settimana: A, B, C sempre in questo ordine.
-  // Doppia progressione: quando TUTTE le serie arrivano a repMax, la volta dopo +step kg.
+  // Metodo: ogni serie a 8 ripetizioni pulite. Tutte a 8 -> la volta dopo +step kg; sotto 6 -> -step kg.
   // rest = secondi di recupero dopo ogni serie.
   // Nomi come in Lyfta, tra parentesi la descrizione in italiano.
   sedute: {
@@ -11,36 +11,36 @@ window.PIANO = {
     A: {
       nome: "A · Braccia e spalle",
       esercizi: [
-        { id: "lever-shoulder", nome: "Lever Seated Shoulder Press (spalle)", serie: 3, repMin: 8, repMax: 12, step: 2.5, rest: 90 },
-        { id: "ly-delta-machine", nome: "Delta Machine (deltoide posteriore)", serie: 3, repMin: 12, repMax: 15, step: 2.5, rest: 60 },
-        { id: "lateral", nome: "Lateral Raise (alzate laterali)", serie: 3, repMin: 12, repMax: 15, step: 1, rest: 45 },
-        { id: "ly-arm-curl", nome: "Arm Curl (bicipiti alla macchina)", serie: 3, repMin: 8, repMax: 12, step: 2.5, rest: 60 },
-        { id: "ly-arm-extension", nome: "Arm Extension (tricipiti alla macchina)", serie: 3, repMin: 10, repMax: 12, step: 2.5, rest: 60 },
-        { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 10, repMax: 12, step: 1, rest: 45 },
-        { id: "pushdown", nome: "Triceps Pushdown (tricipiti ai cavi)", serie: 2, repMin: 10, repMax: 15, step: 2.5, rest: 45 },
-        { id: "wrist-curl", nome: "One arm Wrist Curl (avambracci)", serie: 2, repMin: 12, repMax: 20, step: 1, rest: 30 }
+        { id: "lever-shoulder", nome: "Lever Seated Shoulder Press (spalle)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "ly-delta-machine", nome: "Delta Machine (deltoide posteriore)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
+        { id: "lateral", nome: "Lateral Raise (alzate laterali)", serie: 3, repMin: 8, repMax: 8, step: 2, rest: 45 },
+        { id: "ly-arm-curl", nome: "Arm Curl (bicipiti alla macchina)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
+        { id: "ly-arm-extension", nome: "Arm Extension (tricipiti alla macchina)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
+        { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 },
+        { id: "pushdown", nome: "Triceps Pushdown (tricipiti ai cavi)", serie: 2, repMin: 8, repMax: 8, step: 5, rest: 45 },
+        { id: "wrist-curl", nome: "One arm Wrist Curl (avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 30 }
       ]
     },
     B: {
       nome: "B · Petto e schiena",
       esercizi: [
-        { id: "lever-chest", nome: "Lever Chest Press (chest press)", serie: 3, repMin: 6, repMax: 10, step: 2.5, rest: 105 },
-        { id: "low-row", nome: "Low Seated Row (pulley basso)", serie: 3, repMin: 8, repMax: 12, step: 2.5, rest: 90 },
-        { id: "pectoral", nome: "Pectoral Machine (pectoral fly)", serie: 3, repMin: 10, repMax: 12, step: 2.5, rest: 75 },
-        { id: "pulley", nome: "Pulley (lat machine)", serie: 3, repMin: 8, repMax: 12, step: 2.5, rest: 90 },
-        { id: "ly-upper-back", nome: "Upper Back (rematore alto)", serie: 3, repMin: 10, repMax: 12, step: 2.5, rest: 75 },
-        { id: "rev-wrist", nome: "One arm Revers Wrist Curl (avambracci)", serie: 2, repMin: 12, repMax: 20, step: 1, rest: 30 }
+        { id: "lever-chest", nome: "Lever Chest Press (chest press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105 },
+        { id: "low-row", nome: "Low Seated Row (pulley basso)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "pectoral", nome: "Pectoral Machine (pectoral fly)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
+        { id: "pulley", nome: "Pulley (lat machine)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "ly-upper-back", nome: "Upper Back (rematore alto)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
+        { id: "rev-wrist", nome: "One arm Revers Wrist Curl (avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 30 }
       ]
     },
     C: {
       nome: "C · Gambe e richiamo braccia",
       esercizi: [
-        { id: "sled-45", nome: "Sled 45° Leg Wide Press (pressa 45°)", serie: 3, repMin: 8, repMax: 10, step: 5, rest: 120, gambe: true },
-        { id: "leg-press", nome: "Lever Seated Leg Press (pressa orizzontale)", serie: 3, repMin: 10, repMax: 12, step: 5, rest: 105, gambe: true },
-        { id: "leg-curl", nome: "Lever Seated Leg Curl (femorali)", serie: 3, repMin: 10, repMax: 15, step: 2.5, rest: 60, gambe: true },
-        { id: "leg-ext", nome: "Lever Leg Extension (quadricipiti)", serie: 2, repMin: 10, repMax: 15, step: 2.5, rest: 60, gambe: true },
-        { id: "ly-lever-seated-calf-press", nome: "Lever Seated Calf Press (polpacci)", serie: 3, repMin: 12, repMax: 15, step: 5, rest: 45, gambe: true },
-        { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 10, repMax: 12, step: 1, rest: 45 }
+        { id: "sled-45", nome: "Sled 45° Leg Wide Press (pressa 45°)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 120, gambe: true },
+        { id: "leg-press", nome: "Lever Seated Leg Press (pressa orizzontale)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105, gambe: true },
+        { id: "leg-curl", nome: "Lever Seated Leg Curl (femorali)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
+        { id: "leg-ext", nome: "Lever Leg Extension (quadricipiti)", serie: 2, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
+        { id: "ly-lever-seated-calf-press", nome: "Lever Seated Calf Press (polpacci)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 45, gambe: true },
+        { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 }
       ]
     }
   },
