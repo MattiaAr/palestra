@@ -33,13 +33,12 @@ window.PIANO = {
     }
   },
   ordine: ["A", "B"],
-  // Per il wrapped: peso da cui sei partito quest'anno.
-  profilo: { pesoIniziale: 96, annoPesoIniziale: 2026 },
+  // Per il wrapped: peso da cui sei partito in un certo anno. I dati personali stanno nel repo privato (aggiunte.json).
+  profilo: { pesoIniziale: null, annoPesoIniziale: null },
   sedutePerSettimana: 3,
-  giorniJudo: [2, 4], // 0 = domenica, 2 = martedì, 4 = giovedì
+  giorniJudo: [], // giorni fissi di un altro sport, 0 = domenica: si impostano dall'app in Altro
 
-  // Obiettivi di partenza (maschio, 23 anni, 175 cm, 85 kg, smart working, 3 palestra + 2 judo).
-  // Mantenimento stimato ~2.850 kcal; obiettivo medio 2.500 kcal.
+  // Obiettivi di partenza: l'app li corregge ogni 14 giorni in base al peso.
   obiettivi: {
     kcal: 2500,         // media settimanale
     proteine: 170,      // g

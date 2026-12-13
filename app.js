@@ -7,7 +7,7 @@ const P = window.PIANO;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const KEY = DEMO ? "palestra-demo" : "palestra-v1";
 const CFG_KEY = DEMO ? "palestra-demo-cfg" : "palestra-cfg"; // token e repo: mai nel backup
-if (DEMO) P.profilo = { ...P.profilo, pesoIniziale: 91 };
+if (DEMO) P.profilo = { pesoIniziale: 91, annoPesoIniziale: new Date().getFullYear() };
 const PASTI = ["Colazione", "Pranzo", "Cena", "Spuntino"];
 
 // ---------- utilità ----------
@@ -49,6 +49,7 @@ function nuovoStato() {
 }
 let S = load();
 if (S.sedute) P.sedute = S.sedute; // scheda modificata dall'app
+if (S.profilo && !DEMO) P.profilo = { ...P.profilo, ...S.profilo };
 // Cibi aggiunti alla lista base dopo l'installazione: arrivano una volta sola, se li cancelli non tornano.
 function aggiungiCibiNuovi() {
   const visti = new Set(S.cibiBase || S.cibi.map((c) => c.id)); let nuovi = 0;
@@ -58,9 +59,34 @@ function aggiungiCibiNuovi() {
 }
 aggiungiCibiNuovi();
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+// Dati che arrivano da fuori (backup, file, altro dispositivo): tipi controllati prima di usarli.
+// (funzioni e non const: load() le usa prima di questa riga)
+function isData(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+function ogg(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+function pulisciStato(d) {
+  if (!ogg(d) || !d.versione) throw new Error("dati non validi");
+  const base = nuovoStato(), out = { ...base, ...d };
+  for (const [k, v] of Object.entries(base)) {
+    if (v === null) continue;
+    const ok = Array.isArray(v) ? Array.isArray(out[k]) : ogg(v) ? ogg(out[k]) : typeof out[k] === typeof v;
+    if (!ok) out[k] = v;
+  }
+  const n = (x, def = 0) => (Number.isFinite(+x) ? +x : def);
+  out.cibi = out.cibi.filter((c) => ogg(c) && typeof c.id === "string" && typeof c.nome === "string")
+    .map((c) => ({ ...c, kcal: n(c.kcal), p: n(c.p), c: n(c.c), f: n(c.f), porzione: n(c.porzione, 100) }));
+  out.allenamenti = out.allenamenti.filter((a) => ogg(a) && typeof a.id === "string" && isData(a.data) && ogg(a.esercizi));
+  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "pasti"]) for (const d2 of Object.keys(out[k])) if (!isData(d2)) delete out[k][d2];
+  for (const d2 of Object.keys(out.pesi)) if (!Number.isFinite(+out.pesi[d2])) delete out.pesi[d2]; else out.pesi[d2] = +out.pesi[d2];
+  for (const d2 of Object.keys(out.pasti)) out.pasti[d2] = Array.isArray(out.pasti[d2]) ? out.pasti[d2].filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(+x.g)) : [];
+  out.misure = out.misure.filter((m) => ogg(m) && isData(m.data));
+  if (out.sedute != null && !ogg(out.sedute)) delete out.sedute;
+  if (out.attivo != null && !ogg(out.attivo)) out.attivo = null;
+  if (!Number.isFinite(out.aggiornato)) out.aggiornato = 0;
+  return out;
+}
 function load() {
   if (DEMO && !localStorage.getItem(KEY)) return statoDemo();
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return { ...nuovoStato(), ...s }; } catch (e) { /* stato rovinato: si riparte */ }
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return pulisciStato(s); } catch (e) { /* stato rovinato: si riparte */ }
   return nuovoStato();
 }
 function save(sync = true) {
@@ -342,6 +368,7 @@ function statoDemo() {
     }
   }
   s.cibiBase = P.cibi.map((c) => c.id);
+  s.giorniOff = { 2: "Judo", 4: "Judo" };
   return s;
 }
 
@@ -364,7 +391,7 @@ async function caricaStorico(forza = false) {
   if (!forza && CFG.storicoSha === j.sha) return 0;
   const dati = JSON.parse(fromB64(j.content));
   const presenti = new Set(S.allenamenti.map((a) => a.id));
-  const nuovi = (dati.allenamenti || []).filter((a) => !presenti.has(a.id));
+  const nuovi = pulisciStato({ versione: 1, allenamenti: Array.isArray(dati.allenamenti) ? dati.allenamenti : [] }).allenamenti.filter((a) => !presenti.has(a.id));
   S.allenamenti.push(...nuovi); ordinaAllenamenti();
   CFG.storicoSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
   if (nuovi.length) save();
@@ -379,7 +406,7 @@ async function caricaPesi(forza = false) {
   if (!forza && CFG.pesiSha === j.sha) return 0;
   const dati = JSON.parse(fromB64(j.content));
   let n = 0;
-  for (const [d, kg] of Object.entries(dati.pesi || {})) if (S.pesi[d] == null) { S.pesi[d] = kg; n++; }
+  for (const [d, kg] of Object.entries(ogg(dati.pesi) ? dati.pesi : {})) if (S.pesi[d] == null && isData(d) && Number.isFinite(+kg)) { S.pesi[d] = +kg; n++; }
   CFG.pesiSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
   if (n) save();
   return n;
@@ -393,8 +420,9 @@ async function caricaAggiunte(forza = false) {
   if (!forza && CFG.aggiunteSha === j.sha) return 0;
   const dati = JSON.parse(fromB64(j.content));
   let n = 0;
-  for (const d of dati.creatina || []) if (!S.creatina[d]) { S.creatina[d] = true; n++; }
-  for (const c of dati.cibi || []) if (!S.cibi.some((x) => x.id === c.id)) { S.cibi.push(c); n++; }
+  for (const d of Array.isArray(dati.creatina) ? dati.creatina : []) if (isData(d) && !S.creatina[d]) { S.creatina[d] = true; n++; }
+  for (const c of pulisciStato({ versione: 1, cibi: Array.isArray(dati.cibi) ? dati.cibi : [] }).cibi) if (!S.cibi.some((x) => x.id === c.id)) { S.cibi.push(c); n++; }
+  if (ogg(dati.profilo) && JSON.stringify(dati.profilo) !== JSON.stringify(S.profilo)) { S.profilo = dati.profilo; P.profilo = { ...P.profilo, ...S.profilo }; n++; }
   CFG.aggiunteSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
   if (n) save();
   return n;
@@ -433,7 +461,7 @@ function unisci(loc, rem) {
   }
   for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
   out.attivo = loc.attivo || null; // l'allenamento in corso resta su questo dispositivo
-  return out;
+  return pulisciStato(out);
 }
 let syncInCorso = null;
 function backup() { return (syncInCorso = syncInCorso || sincronizza().finally(() => (syncInCorso = null))); }
@@ -445,7 +473,7 @@ async function sincronizza(tentativo = 0) {
   const cambiato = remoto && remoto.versione && remoto.aggiornato > base && remoto.aggiornato !== S.aggiornato;
   let daCaricare = sporco || !remoto;
   if (cambiato && !sporco) {
-    const attivo = S.attivo; S = { ...nuovoStato(), ...remoto }; if (attivo) S.attivo = attivo; if (aggiungiCibiNuovi()) daCaricare = true;
+    const attivo = S.attivo; S = pulisciStato(remoto); if (attivo) S.attivo = attivo; if (aggiungiCibiNuovi()) daCaricare = true;
     if (S.sedute) P.sedute = S.sedute;
     localStorage.setItem(KEY, JSON.stringify(S)); render();
   } else if (cambiato && sporco) {
@@ -516,7 +544,7 @@ function vOggi() {
   ${isJudo(t) || (isJudo(addDays(t, -1)) && !S.judo[addDays(t, -1)]) ? (() => { const d = isJudo(t) ? t : addDays(t, -1), j = S.judo[d]; return `<section class="card judo-card"><div class="row between"><h3>${d === t ? "Judo stasera" : "Judo di ieri"}</h3>${j ? `<span class="tag ${j === "fatto" ? "ok" : ""}">${STATI_JUDO[j]}</span>` : ""}</div>
     <div class="chips">${Object.entries(STATI_JUDO).map(([k, v]) => `<button class="chip ${j === k ? "on" : ""}" data-judo="${k}" data-d="${d}">${v}</button>`).join("")}</div></section>`; })() : ""}
   <section class="card next">
-    <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${P.sedute[S.attivo ? S.attivo.seduta : ps].nome}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small>${streak().cur ? `<small class="streak">🔥 ${streak().cur} ${streak().cur === 1 ? "settimana" : "settimane"}</small>` : ""}</div></div>
+    <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${esc(P.sedute[S.attivo ? S.attivo.seduta : ps].nome)}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small>${streak().cur ? `<small class="streak">🔥 ${streak().cur} ${streak().cur === 1 ? "settimana" : "settimane"}</small>` : ""}</div></div>
     ${!S.attivo && avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
     ${S.attivo ? "" : `<ul class="exlist">${esercizi.slice(0, 3).map((e) => { const sg = suggerimento(e); return `<li>${esc(e.nome)} <span>${e.serie}×${e.repMin}-${e.repMax}${sg.w ? ` · ${sg.w} kg` : ""}</span></li>`; }).join("")}${esercizi.length > 3 ? `<li class="more">+${esercizi.length - 3} esercizi</li>` : ""}</ul>`}
     <button class="btn primary" data-go="allena">${S.attivo ? "Riprendi allenamento" : fattoOggi ? "Vedi allenamento" : "Inizia allenamento"}</button>
@@ -538,16 +566,16 @@ function vAllena() {
   const storico = S.allenamenti.slice(-8).reverse();
   return `
   <section class="card">
-    <h2>Prossima: ${P.sedute[ps].nome}</h2>
+    <h2>Prossima: ${esc(P.sedute[ps].nome)}</h2>
     ${avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
     <ul class="plain">${P.sedute[ps].esercizi.map((e) => { const s = suggerimento(e); return `<li><strong>${esc(e.nome)}</strong><br><span class="muted">${e.serie} × ${e.repMin}-${e.repMax}${s.w ? ` · ${s.w} kg` : ""}</span></li>`; }).join("")}</ul>
-    <button class="btn" data-start="${ps}">Inizia ${P.sedute[ps].nome}</button>
-    ${P.ordine.filter((x) => x !== ps).map((x) => `<button class="btn ghost" data-start="${x}">Fai invece ${P.sedute[x].nome}</button>`).join("")}
+    <button class="btn" data-start="${ps}">Inizia ${esc(P.sedute[ps].nome)}</button>
+    ${P.ordine.filter((x) => x !== ps).map((x) => `<button class="btn ghost" data-start="${x}">Fai invece ${esc(P.sedute[x].nome)}</button>`).join("")}
   </section>
   <section class="card">
     <h2>La tua scheda</h2>
-    ${P.ordine.map((k) => `<h3 class="sez" style="margin-top:12px">${P.sedute[k].nome}</h3><ul class="plain ex-edit">${P.sedute[k].esercizi.map((e, i) => `<li><span>${esc(e.nome)}<small>${e.serie} × ${e.repMin}-${e.repMax} · ${e.rest}s</small></span><span class="ex-btns"><button data-su="${k}:${i}" ${i ? "" : "disabled"}>↑</button><button data-giu="${k}:${i}" ${i < P.sedute[k].esercizi.length - 1 ? "" : "disabled"}>↓</button><button data-modex="${k}:${i}">✎</button></span></li>`).join("")}</ul>
-      <button class="btn ghost" data-nuovoex="${k}">+ Aggiungi esercizio a ${P.sedute[k].nome}</button>`).join("")}
+    ${P.ordine.map((k) => `<h3 class="sez" style="margin-top:12px">${esc(P.sedute[k].nome)}</h3><ul class="plain ex-edit">${P.sedute[k].esercizi.map((e, i) => `<li><span>${esc(e.nome)}<small>${e.serie} × ${e.repMin}-${e.repMax} · ${e.rest}s</small></span><span class="ex-btns"><button data-su="${k}:${i}" ${i ? "" : "disabled"}>↑</button><button data-giu="${k}:${i}" ${i < P.sedute[k].esercizi.length - 1 ? "" : "disabled"}>↓</button><button data-modex="${k}:${i}">✎</button></span></li>`).join("")}</ul>
+      <button class="btn ghost" data-nuovoex="${k}">+ Aggiungi esercizio a ${esc(P.sedute[k].nome)}</button>`).join("")}
   </section>
   <section class="card">
     <h2>Ultimi allenamenti</h2>
@@ -560,7 +588,7 @@ function vAllenaAttivo() {
   const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
   const corrente = sed.esercizi.find((e) => (a.esercizi[e.id] || []).length < e.serie);
   return `
-  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${sed.nome}</h2></div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
+  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${esc(sed.nome)}</h2></div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
   ${sed.esercizi.map((e) => {
     const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
     const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
@@ -817,7 +845,7 @@ function foglioEsercizio(i, seduta, inAllenamento) {
     <div class="row">${campo("eSerie", "Serie", e?.serie ?? 3, 'inputmode="numeric"')}${campo("eMin", "Rip. min", e?.repMin ?? 8, 'inputmode="numeric"')}${campo("eMax", "Rip. max", e?.repMax ?? 12, 'inputmode="numeric"')}</div>
     <div class="row">${campo("eRest", "Recupero (s)", e?.rest ?? 90, 'inputmode="numeric"')}${campo("eStep", "Aumento (kg)", e?.step ?? 2.5)}</div>
     <label class="check"><input type="checkbox" id="eGambe" ${e?.gambe ? "checked" : ""}> Esercizio per le gambe</label>
-    ${inAllenamento ? `<label class="check"><input type="checkbox" id="eScheda" checked> Aggiungilo anche alla ${P.sedute[seduta].nome} per le prossime volte</label>` : ""}
+    ${inAllenamento ? `<label class="check"><input type="checkbox" id="eScheda" checked> Aggiungilo anche alla ${esc(P.sedute[seduta].nome)} per le prossime volte</label>` : ""}
     <button class="btn primary" id="eSalva">Salva</button>
     ${e ? `<button class="btn danger" id="eElimina">Togli dalla scheda</button>` : ""}
     <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
@@ -835,7 +863,7 @@ function foglioEsercizio(i, seduta, inAllenamento) {
       }
       save(); chiudi(); render();
     };
-    if (e) $("#eElimina", el).onclick = () => { if (!confirm(`Togliere "${e.nome}" dalla ${P.sedute[seduta].nome}? I carichi registrati restano.`)) return; if (!S.sedute) S.sedute = JSON.parse(JSON.stringify(P.sedute)); S.sedute[seduta].esercizi.splice(i, 1); save(); chiudi(); render(); };
+    if (e) $("#eElimina", el).onclick = () => { if (!confirm(`Togliere "${e.nome}" dalla ${esc(P.sedute[seduta].nome)}? I carichi registrati restano.`)) return; if (!S.sedute) S.sedute = JSON.parse(JSON.stringify(P.sedute)); S.sedute[seduta].esercizi.splice(i, 1); save(); chiudi(); render(); };
   });
 }
 
@@ -970,12 +998,12 @@ function bindImpostazioni() {
   $("#salvaCfg").onclick = async () => {
     CFG.repo = $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "");
     if (!/^[\w.-]+\/[\w.-]+$/.test(CFG.repo)) { alert("Scrivi il repo come utente/nome, per esempio MattiaAr/palestra-dati"); return; }
-    if (!$("#token").value.trim()) { alert("Manca il token."); return; } CFG.path = $("#path").value.trim() || "dati.json"; CFG.token = $("#token").value.trim();
+    if (!$("#token").value.trim()) { alert("Manca il token."); return; } CFG.path = $("#path").value.trim() || "dati.json"; if (!/^[\w-]+(\/[\w-]+)*\.json$/.test(CFG.path)) { alert("Il file deve essere un nome .json, per esempio dati.json"); return; } CFG.token = $("#token").value.trim();
     localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); shaRemoto = null;
     try {
       statoSync("…", "wait");
       const remoto = await leggiRemoto();
-      if (remoto && remoto.aggiornato > S.aggiornato && confirm("Nel backup ci sono dati più recenti di quelli del telefono. Li carico?")) { S = { ...nuovoStato(), ...remoto }; save(false); }
+      if (remoto && remoto.aggiornato > S.aggiornato && confirm("Nel backup ci sono dati più recenti di quelli del telefono. Li carico?")) { S = pulisciStato(remoto); save(false); }
       await backup(); alert("Backup fatto."); render();
     } catch (e) { statoSync("sync ✗", "err"); alert("Backup non riuscito: " + spiegaErrore(e)); }
   };
@@ -984,7 +1012,7 @@ function bindImpostazioni() {
       const remoto = await leggiRemoto();
       if (!remoto) { alert("Nel repo non c'è ancora nessun backup."); return; }
       if (!confirm(`Sostituire i dati del telefono con il backup del ${new Date(remoto.aggiornato).toLocaleString("it-IT")}?`)) return;
-      S = { ...nuovoStato(), ...remoto }; localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); render();
+      S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); render();
     } catch (e) { alert("Non riesco a leggere il backup: " + spiegaErrore(e)); }
   };
   $("#salvaOb").onclick = () => {
@@ -1009,7 +1037,7 @@ function bindImpostazioni() {
   };
   $("#importa").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    try { const d = JSON.parse(await f.text()); if (!d.versione) throw new Error("file non valido"); if (confirm("Sostituire i dati del telefono con questo file?")) { S = { ...nuovoStato(), ...d }; save(); render(); } }
+    try { const d = JSON.parse(await f.text()); if (!d.versione) throw new Error("file non valido"); if (confirm("Sostituire i dati del telefono con questo file?")) { S = pulisciStato(d); save(); render(); } }
     catch (err) { alert("File non valido: " + err.message); }
   };
 }
@@ -1262,7 +1290,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.11.0";
+const VERSIONE = "1.12.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
@@ -1277,7 +1305,7 @@ function render() {
 async function avvio() {
   if (CFG.token && CFG.repo && S.allenamenti.length === 0 && Object.keys(S.pesi).length === 0) {
     // telefono nuovo o dati cancellati: provo a recuperare il backup
-    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = { ...nuovoStato(), ...remoto }; localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
+    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
   }
   controllaAdattamento();
   if (S.attivo) { tab = "allena"; tieniAcceso(true); }
