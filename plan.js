@@ -74,6 +74,11 @@ window.PIANO = {
     { id: "banana", nome: "Banana", kcal: 76, p: 1.2, c: 17, f: 0.3, porzione: 120 },
     { id: "mela", nome: "Mela", kcal: 50, p: 0.3, c: 12, f: 0.1, porzione: 150 },
     { id: "olio", nome: "Olio extravergine", kcal: 899, p: 0, c: 0, f: 99.9, porzione: 10 },
-    { id: "mandorle", nome: "Mandorle", kcal: 600, p: 22, c: 5, f: 52, porzione: 20 }
+    { id: "mandorle", nome: "Mandorle", kcal: 600, p: 22, c: 5, f: 52, porzione: 20 },
+    // Shaker: 1 scoop (30 g) proteine di pisello neutre + Prozis Yummy drops (0 kcal), totale circa 330 g.
+    { id: "pisello", nome: "Proteine di pisello neutre (1 scoop = 30 g)", kcal: 370, p: 80, c: 2, f: 6, porzione: 30 },
+    { id: "latte-scremato", nome: "Latte scremato", kcal: 34, p: 3.4, c: 5, f: 0.1, porzione: 300 },
+    { id: "shaker-latte", nome: "Shaker proteine + 300 ml latte scremato (1 shaker = 330 g)", kcal: 64.5, p: 10.4, c: 4.7, f: 0.6, porzione: 330 },
+    { id: "shaker-acqua", nome: "Shaker proteine + acqua (1 shaker = 330 g)", kcal: 33.6, p: 7.3, c: 0.2, f: 0.5, porzione: 330 }
   ]
 };

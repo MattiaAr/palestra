@@ -3,8 +3,11 @@
 // e (se configurato) vengono copiati in un repo GitHub privato.
 
 const P = window.PIANO;
-const KEY = "palestra-v1";
-const CFG_KEY = "palestra-cfg"; // token e repo: mai nel backup
+// ?demo: dati di esempio in una chiave separata, niente backup e niente storico personale.
+const DEMO = new URLSearchParams(location.search).has("demo");
+const KEY = DEMO ? "palestra-demo" : "palestra-v1";
+const CFG_KEY = DEMO ? "palestra-demo-cfg" : "palestra-cfg"; // token e repo: mai nel backup
+if (DEMO) P.profilo = { ...P.profilo, pesoIniziale: 91 };
 const PASTI = ["Colazione", "Pranzo", "Cena", "Spuntino"];
 
 // ---------- utilità ----------
@@ -46,8 +49,13 @@ function nuovoStato() {
 }
 let S = load();
 if (S.sedute) P.sedute = S.sedute; // scheda modificata dall'app
+// Cibi aggiunti alla lista base dopo l'installazione: arrivano una volta sola, se li cancelli non tornano.
+{ const visti = new Set(S.cibiBase || S.cibi.map((c) => c.id)); let nuovi = 0;
+  for (const c of P.cibi) if (!visti.has(c.id) && !S.cibi.some((x) => x.id === c.id)) { S.cibi.push({ ...c }); nuovi++; }
+  S.cibiBase = P.cibi.map((c) => c.id); if (nuovi || !localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(S)); }
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
 function load() {
+  if (DEMO && !localStorage.getItem(KEY)) return statoDemo();
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return { ...nuovoStato(), ...s }; } catch (e) { /* stato rovinato: si riparte */ }
   return nuovoStato();
 }
@@ -301,11 +309,43 @@ async function tieniAcceso(on) {
   } catch (e) { wakeLock = null; }
 }
 
+// ---------- demo ----------
+function statoDemo() {
+  const s = nuovoStato(), t = oggi();
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const inizio = addDays(t, -70);
+  s.creato = inizio; s.obiettivi.ultimoAdattamento = addDays(t, -6);
+  let turno = 0, n = 0;
+  for (let d = inizio; d < t; d = addDays(d, 1)) {
+    const g = parseD(d).getDay(), sett = Math.floor(n++ / 7);
+    if ([1, 3, 5].includes(g) && !(sett === 4 && g === 5)) {
+      const k = turno++ % 2 ? "B" : "A", esercizi = {};
+      for (const e of P.sedute[k].esercizi) {
+        const base = e.gambe ? 60 : e.step >= 2.5 ? 25 : 10, w = r1(base + Math.floor(sett / 2) * (e.step || 1));
+        esercizi[e.id] = Array.from({ length: e.serie }, (_, i) => ({ w, r: Math.max(e.repMin, e.repMax - i - Math.floor(rnd() * 2)) }));
+      }
+      s.allenamenti.push({ id: "demo-" + d, data: d, seduta: k, esercizi, ora: "18:" + String(10 + Math.floor(rnd() * 40)), durata: 3300 + Math.floor(rnd() * 900) });
+    }
+    if (g === 2 || g === 4) s.judo[d] = rnd() < 0.85 ? "fatto" : "malato";
+    if (rnd() < 0.9) s.creatina[d] = true;
+    s.pesi[d] = r1(91 - (n / 70) * 4 + (rnd() - 0.5) * 0.8);
+    if (n % 14 === 1) s.misure.push({ data: d, vita: r1(96 - n / 14), braccio: r1(36 + n / 50) });
+    if (n > 56) {
+      const p = (cibo, g, pasto) => (s.pasti[d] = s.pasti[d] || []).push({ id: uid(), cibo, g, pasto });
+      p("avena", 60, "Colazione"); p("shaker-latte", 330, "Colazione");
+      p("pasta", 100, "Pranzo"); p("tonno", 80, "Pranzo"); p("olio", 10, "Pranzo");
+      p("pollo", 200, "Cena"); p("patate", 250, "Cena"); p("verdure", 200, "Cena"); p("banana", 120, "Spuntino");
+    }
+  }
+  s.cibiBase = P.cibi.map((c) => c.id);
+  return s;
+}
+
 // ---------- backup su GitHub ----------
 let backupTimer = null, shaRemoto = null;
 function statoSync(txt, cls = "") { const el = $("#sync"); el.textContent = txt; el.className = cls; }
 function programmaBackup() {
-  if (!CFG.token || !CFG.repo) return;
+  if (DEMO || !CFG.token || !CFG.repo) return;
   statoSync("…", "wait");
   clearTimeout(backupTimer);
   backupTimer = setTimeout(() => backup().catch((e) => statoSync("backup ✗", "err") || console.error(e)), 3000);
@@ -337,6 +377,21 @@ async function caricaPesi(forza = false) {
   let n = 0;
   for (const [d, kg] of Object.entries(dati.pesi || {})) if (S.pesi[d] == null) { S.pesi[d] = kg; n++; }
   CFG.pesiSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+  if (n) save();
+  return n;
+}
+// Correzioni una tantum (es. giorni di creatina segnati dopo) in aggiunte.json.
+async function caricaAggiunte(forza = false) {
+  if (!CFG.token || !CFG.repo || !navigator.onLine) return 0;
+  const r = await fetch(ghUrl("aggiunte.json") + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+  if (!r.ok) return 0;
+  const j = await r.json();
+  if (!forza && CFG.aggiunteSha === j.sha) return 0;
+  const dati = JSON.parse(fromB64(j.content));
+  let n = 0;
+  for (const d of dati.creatina || []) if (!S.creatina[d]) { S.creatina[d] = true; n++; }
+  for (const c of dati.cibi || []) if (!S.cibi.some((x) => x.id === c.id)) { S.cibi.push(c); n++; }
+  CFG.aggiunteSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
   if (n) save();
   return n;
 }
@@ -798,6 +853,14 @@ function bindProgressi() {
 
 function vImpostazioni() {
   const ult = CFG.ultimoBackup ? new Date(CFG.ultimoBackup).toLocaleString("it-IT") : "mai";
+  if (DEMO) return `
+  <section class="card">
+    <h2>Questa è una demo</h2>
+    <p class="muted">I dati sono inventati e restano solo in questo telefono. Puoi provare tutto: segnare pasti, fare un allenamento, guardare il Wrapped.</p>
+    <button class="btn ghost" id="resetDemo">Ricomincia la demo da capo</button>
+    <a class="btn" href="./">Usa l'app vuota, per davvero</a>
+  </section>
+  <section class="card"><p class="muted">Versione ${VERSIONE} · demo</p></section>`;
   return `
   <section class="card">
     <h2>Backup su GitHub</h2>
@@ -836,6 +899,7 @@ function vImpostazioni() {
   <section class="card"><p class="muted">Versione ${VERSIONE}</p></section>`;
 }
 function bindImpostazioni() {
+  if (DEMO) { $("#resetDemo").onclick = () => { localStorage.removeItem(KEY); location.reload(); }; return; }
   $("#oraCrea").onchange = (e) => { S.oraCreatina = e.target.value || "09:00"; save(); };
   $("#icsCrea").onclick = () => { S.oraCreatina = $("#oraCrea").value || "09:00"; save(); scaricaPromemoria(); };
   document.querySelectorAll("[data-off]").forEach((sel) => (sel.onchange = () => {
@@ -874,7 +938,7 @@ function bindImpostazioni() {
     a.download = `palestra-${oggi()}.json`; a.click();
   };
   $("#storico").onclick = async () => {
-    try { const n = await caricaStorico(true), k = await caricaPesi(true); alert(n || k ? `Aggiunti ${n} allenamenti e ${k} pesate dallo storico.` : "Lo storico è già tutto nell'app."); render(); }
+    try { const n = await caricaStorico(true), k = await caricaPesi(true); await caricaAggiunte(true); alert(n || k ? `Aggiunti ${n} allenamenti e ${k} pesate dallo storico.` : "Lo storico è già tutto nell'app."); render(); }
     catch (e) { alert("Non riesco a leggere lo storico: " + spiegaErrore(e)); }
   };
   $("#importaLyfta").onchange = async (e) => {
@@ -991,9 +1055,11 @@ function apriWrapped(anno) {
   const it = (n) => String(n).replace(".", ",");
   const tonn = Math.round(w.volume / 100) / 10, auto = Math.round(w.volume / 1300);
   // rv: elemento che entra con ritardo; cnt: numero che conta da 0
-  const rv = (html, d, cls = "") => `<div class="rv ${cls}" style="--d:${d}s">${html}</div>`;
+  // rv: elemento che entra con ritardo, da dietro una maschera (stile motion graphics)
+  const rv = (html, d, cls = "") => `<div class="rv ${cls}" style="--d:${d}s"><div class="rv-in">${html}</div></div>`;
   const cnt = (n, dec = 0) => `<span class="cnt" data-n="${n}" data-dec="${dec}">0</span>`;
-  const blobs = `<div class="blobs"><i></i><i></i><i></i></div><div class="grain"></div>`;
+  const blobs = `<div class="blobs"><i></i><i></i><i></i></div><div class="deco"><i class="ring r1"></i><i class="ring r2"></i><i class="stripes"></i><i class="dots"></i></div><div class="grain"></div>`;
+  const linea = (d) => `<div class="acc-line" style="--d:${d}s"></div>`;
   const slide = (cls, html) => `<div class="sl ${cls}">${blobs}<div class="sl-in">${html}</div></div>`;
   const slides = [];
   slides.push(slide("s1", `${rv(`<small>Wrapped ${anno}</small>`, 0.1)}
@@ -1001,9 +1067,9 @@ function apriWrapped(anno) {
     ${rv(`<p>Tocca a destra per andare avanti.<br>Tieni premuto per fermare.</p>`, 1.5)}`));
   if (!w.n) slides.push(slide("s2", rv(`<h2>Nessun allenamento registrato nel ${anno}.</h2>`, 0.2)));
   else {
-    slides.push(slide("s2", `${rv(`<p>Quest'anno ti sei allenato</p>`, 0.1)}${rv(`<div class="big">${cnt(w.n)}</div>`, 0.4, "pop")}${rv(`<p>volte</p>`, 0.9)}
+    slides.push(slide("s2", `${rv(`<p>Quest'anno ti sei allenato</p>`, 0.1)}${linea(0.3)}${rv(`<div class="big">${cnt(w.n)}</div>`, 0.4, "pop")}${rv(`<p>volte</p>`, 0.9)}
       ${rv(`<p class="sub2">per un totale di <b>${cnt(w.ore, 1)} ore</b> in palestra.<br>Una seduta media dura <b>${w.durataMedia} minuti</b>.</p>`, 1.6)}`));
-    slides.push(slide("s3", `${rv(`<p>Hai spostato</p>`, 0.1)}${rv(`<div class="big">${cnt(tonn, 1)}<span class="u">t</span></div>`, 0.4, "pop")}
+    slides.push(slide("s3", `${rv(`<p>Hai spostato</p>`, 0.1)}${linea(0.3)}${rv(`<div class="big">${cnt(tonn, 1)}<span class="u">t</span></div>`, 0.4, "pop")}
       ${rv(`<p>Come sollevare <b>${auto} automobili</b>.</p>`, 1.4)}
       <div class="cars">${Array.from({ length: Math.min(auto, 60) }, (_, i) => `<i style="--d:${1.8 + i * 0.03}s">🚗</i>`).join("")}</div>
       ${rv(`<p class="sub2">${w.serie} serie · ${w.ripetizioni} ripetizioni</p>`, 3)}`));
@@ -1013,16 +1079,16 @@ function apriWrapped(anno) {
       ${rv(`<div class="big">+${cnt(c.pct)}<span class="u">%</span></div>`, 0.9, "pop")}${rv(`<p>da <b>${it(c.primo)}</b> a <b>${it(c.max)} kg</b></p>`, 1.8)}
       ${w.crescita.slice(1, 4).map((e, i) => rv(`<div class="mini">${esc(e.nome)} <b>+${e.pct}%</b></div>`, 2.4 + i * 0.25)).join("")}`)); }
     const maxM = Math.max(...w.perMese, 1);
-    slides.push(slide("s6", `${rv(`<p>Il tuo mese migliore</p>`, 0.1)}${rv(`<h2 class="cap">${MESI[w.meseTop]}</h2>`, 0.4, "pop")}
+    slides.push(slide("s6", `${rv(`<p>Il tuo mese migliore</p>`, 0.1)}${linea(0.3)}${rv(`<h2 class="cap">${MESI[w.meseTop]}</h2>`, 0.4, "pop")}
       <div class="months">${w.perMese.map((v, i) => `<div class="m ${i === w.meseTop ? "on" : ""}"><i style="--h:${(v / maxM) * 100}%;--d:${0.8 + i * 0.08}s"></i><span>${w.mesi[i][0]}</span></div>`).join("")}</div>
       ${rv(`<p><b>${w.perMese[w.meseTop]}</b> allenamenti in un mese.</p>`, 2)}`));
     if (w.sera) slides.push(slide("s7", `<div class="stars">${Array.from({ length: 40 }, () => `<i style="left:${Math.random() * 100}%;top:${Math.random() * 100}%;--d:${Math.random() * 3}s"></i>`).join("")}</div>
       ${rv(`<p>Sei un animale notturno</p>`, 0.1)}${rv(`<div class="big">${cnt(Math.round((w.sera / w.n) * 100))}<span class="u">%</span></div>`, 0.5, "pop")}
       ${rv(`<p>dei tuoi allenamenti è dopo le 17.<br>Il tuo giorno preferito è il <b>${w.giornoTop}</b>.</p>`, 1.4)}`));
-    if (w.best) slides.push(slide("s8", `${rv(`<p>La tua streak più lunga</p>`, 0.1)}${rv(`<div class="flame">🔥</div>`, 0.4, "pop")}
+    if (w.best) slides.push(slide("s8", `${rv(`<p>La tua streak più lunga</p>`, 0.1)}${linea(0.3)}${rv(`<div class="flame">🔥</div>`, 0.4, "pop")}
       ${rv(`<div class="big">${cnt(w.best)}</div>`, 0.8)}${rv(`<p>settimane di fila con ${P.sedutePerSettimana} sedute.<br>Il prossimo anno si batte.</p>`, 1.5)}`));
   }
-  if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(slide("s9", `${rv(`<p>Sulla bilancia</p>`, 0.1)}
+  if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(slide("s9", `${rv(`<p>Sulla bilancia</p>`, 0.1)}${linea(0.3)}
     ${rv(`<div class="big">${d > 0 ? "+" : "−"}${cnt(Math.abs(d), 1)}<span class="u">kg</span></div>`, 0.5, "pop")}
     ${rv(`<div class="scale"><b>${it(w.pesoInizio)}</b><i></i><b>${it(r1(w.pesoFine))}</b></div>`, 1.3)}`)); }
   const card = (html, i, cls = "") => `<div class="rv pop ${cls}" style="--d:${0.5 + i * 0.15}s">${html}</div>`;
@@ -1056,8 +1122,12 @@ function apriWrapped(anno) {
   const avvia = (ms) => { clearTimeout(timer); partito = Date.now(); resto = ms; timer = setTimeout(() => vai(i + 1), ms); };
   const vai = (n) => {
     if (n >= slides.length) return chiudi();
-    i = Math.max(0, n);
-    el.querySelectorAll(".sl").forEach((s, k) => { s.classList.toggle("on", k === i); s.classList.toggle("prev", k < i); });
+    const prima = i; i = Math.max(0, n);
+    const origini = [["85%", "12%"], ["10%", "90%"], ["50%", "50%"], ["90%", "85%"], ["15%", "15%"]];
+    el.querySelectorAll(".sl").forEach((s, k) => {
+      s.classList.toggle("on", k === i); s.classList.toggle("prev", k === prima && k !== i);
+      if (k === i) { s.style.setProperty("--ox", origini[k % 5][0]); s.style.setProperty("--oy", origini[k % 5][1]); }
+    });
     el.querySelectorAll(".bars i").forEach((b, k) => (b.className = k < i ? "done" : k === i ? "now" : ""));
     el.classList.remove("paused");
     conta(el.querySelectorAll(".sl")[i]);
@@ -1131,7 +1201,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.7.0";
+const VERSIONE = "1.9.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
@@ -1151,8 +1221,8 @@ async function avvio() {
   controllaAdattamento();
   if (S.attivo) { tab = "allena"; tieniAcceso(true); }
   render();
-  try { const a = await caricaStorico(), b = await caricaPesi(); if (a || b) render(); } catch (e) { console.warn(e); }
-  if (CFG.ultimoBackup) statoSync("backup ✓", "ok");
+  try { const a = await caricaStorico(), b = await caricaPesi(), c = await caricaAggiunte(); if (a || b || c) render(); } catch (e) { console.warn(e); }
+  if (DEMO) statoSync("demo", "wait"); else if (CFG.ultimoBackup) statoSync("backup ✓", "ok");
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); } });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
