@@ -297,6 +297,20 @@ async function caricaStorico(forza = false) {
   if (nuovi.length) save();
   return nuovi.length;
 }
+// Storico del peso (es. FatSecret) in pesi.json: aggiunge solo i giorni che il telefono non ha.
+async function caricaPesi(forza = false) {
+  if (!CFG.token || !CFG.repo || !navigator.onLine) return 0;
+  const r = await fetch(ghUrl("pesi.json") + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+  if (!r.ok) return 0;
+  const j = await r.json();
+  if (!forza && CFG.pesiSha === j.sha) return 0;
+  const dati = JSON.parse(fromB64(j.content));
+  let n = 0;
+  for (const [d, kg] of Object.entries(dati.pesi || {})) if (S.pesi[d] == null) { S.pesi[d] = kg; n++; }
+  CFG.pesiSha = j.sha; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+  if (n) save();
+  return n;
+}
 function ghHeaders() { return { Authorization: `Bearer ${CFG.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }; }
 const toB64 = (str) => { const b = new TextEncoder().encode(str); let s = ""; b.forEach((x) => (s += String.fromCharCode(x))); return btoa(s); };
 const fromB64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
@@ -551,7 +565,8 @@ function modificaCibo(c) {
 }
 
 function graficoPeso() {
-  const t = oggi(), giorni = 90, pts = [];
+  const t = oggi(), primo = Object.keys(S.pesi).sort()[0] || t;
+  const giorni = Math.min(365, Math.max(30, Math.round((parseD(t) - parseD(primo)) / 864e5) + 1)), pts = [];
   for (let i = giorni - 1; i >= 0; i--) { const d = addDays(t, -i); const m = mediaPeso(d); pts.push({ i: giorni - 1 - i, p: S.pesi[d] ?? null, m: m ? m.media : null }); }
   const vals = pts.flatMap((x) => [x.p, x.m]).filter((x) => x !== null);
   if (pts.filter((x) => x.p !== null).length < 2) return `<p class="muted">Pesati per qualche giorno e qui compare il grafico.</p>`;
@@ -559,11 +574,11 @@ function graficoPeso() {
   const W = 320, H = 160, X = (i) => 28 + (i / (giorni - 1)) * (W - 34), Y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 24);
   const linea = pts.filter((x) => x.m !== null).map((x, k) => `${k ? "L" : "M"}${X(x.i).toFixed(1)},${Y(x.m).toFixed(1)}`).join("");
   const punti = pts.filter((x) => x.p !== null).map((x) => `<circle cx="${X(x.i).toFixed(1)}" cy="${Y(x.p).toFixed(1)}" r="2"/>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Peso ultimi 90 giorni">
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Andamento del peso">
     <text x="2" y="${Y(hi) + 4}">${hi}</text><text x="2" y="${Y(lo) + 4}">${lo}</text>
     <line x1="28" x2="${W - 6}" y1="${Y(hi)}" y2="${Y(hi)}" class="grid"/><line x1="28" x2="${W - 6}" y1="${Y(lo)}" y2="${Y(lo)}" class="grid"/>
     <g class="dots">${punti}</g><path d="${linea}" class="avg"/>
-    <text x="28" y="${H - 2}">90 giorni fa</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">oggi</text></svg>
+    <text x="28" y="${H - 2}">${bella(addDays(t, -(giorni - 1)))}</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">oggi</text></svg>
     <p class="muted">Punti: pesate · linea: media 7 giorni</p>`;
 }
 function vProgressi() {
@@ -649,7 +664,7 @@ function vImpostazioni() {
     <h2>File</h2>
     <button class="btn ghost" id="esporta">Scarica una copia dei dati</button>
     <label class="btn ghost filebtn">Importa da file<input type="file" id="importa" accept="application/json" hidden></label>
-    <button class="btn ghost" id="storico">Ricarica storico Lyfta dal backup</button>
+    <button class="btn ghost" id="storico">Ricarica storico (Lyfta e peso) dal backup</button>
     <label class="btn ghost filebtn">Importa storico Lyfta (CSV)<input type="file" id="importaLyfta" hidden></label>
     ${S.allenamenti.some((a) => a.fonte === "lyfta") ? `<p class="muted">Allenamenti importati da Lyfta: ${S.allenamenti.filter((a) => a.fonte === "lyfta").length}</p>` : ""}
   </section>
@@ -692,7 +707,7 @@ function bindImpostazioni() {
     a.download = `palestra-${oggi()}.json`; a.click();
   };
   $("#storico").onclick = async () => {
-    try { const n = await caricaStorico(true); alert(n ? `Aggiunti ${n} allenamenti dallo storico.` : "Lo storico è già tutto nell'app."); render(); }
+    try { const n = await caricaStorico(true), k = await caricaPesi(true); alert(n || k ? `Aggiunti ${n} allenamenti e ${k} pesate dallo storico.` : "Lo storico è già tutto nell'app."); render(); }
     catch (e) { alert("Non riesco a leggere lo storico: " + spiegaErrore(e)); }
   };
   $("#importaLyfta").onchange = async (e) => {
@@ -949,7 +964,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.5.0";
+const VERSIONE = "1.5.1";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
@@ -969,7 +984,7 @@ async function avvio() {
   controllaAdattamento();
   if (S.attivo) { tab = "allena"; tieniAcceso(true); }
   render();
-  try { if (await caricaStorico()) render(); } catch (e) { console.warn(e); }
+  try { const a = await caricaStorico(), b = await caricaPesi(); if (a || b) render(); } catch (e) { console.warn(e); }
   if (CFG.ultimoBackup) statoSync("backup ✓", "ok");
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); } });
