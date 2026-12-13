@@ -50,9 +50,13 @@ function nuovoStato() {
 let S = load();
 if (S.sedute) P.sedute = S.sedute; // scheda modificata dall'app
 // Cibi aggiunti alla lista base dopo l'installazione: arrivano una volta sola, se li cancelli non tornano.
-{ const visti = new Set(S.cibiBase || S.cibi.map((c) => c.id)); let nuovi = 0;
+function aggiungiCibiNuovi() {
+  const visti = new Set(S.cibiBase || S.cibi.map((c) => c.id)); let nuovi = 0;
   for (const c of P.cibi) if (!visti.has(c.id) && !S.cibi.some((x) => x.id === c.id)) { S.cibi.push({ ...c }); nuovi++; }
-  S.cibiBase = P.cibi.map((c) => c.id); if (nuovi) S.aggiornato = Date.now(); if (nuovi || !localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(S)); }
+  S.cibiBase = P.cibi.map((c) => c.id); if (nuovi) S.aggiornato = Date.now(); if (nuovi || !localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(S));
+  return nuovi;
+}
+aggiungiCibiNuovi();
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
 function load() {
   if (DEMO && !localStorage.getItem(KEY)) return statoDemo();
@@ -441,9 +445,9 @@ async function sincronizza(tentativo = 0) {
   const cambiato = remoto && remoto.versione && remoto.aggiornato > base && remoto.aggiornato !== S.aggiornato;
   let daCaricare = sporco || !remoto;
   if (cambiato && !sporco) {
-    const attivo = S.attivo; S = { ...nuovoStato(), ...remoto }; if (attivo) S.attivo = attivo;
+    const attivo = S.attivo; S = { ...nuovoStato(), ...remoto }; if (attivo) S.attivo = attivo; if (aggiungiCibiNuovi()) daCaricare = true;
     if (S.sedute) P.sedute = S.sedute;
-    localStorage.setItem(KEY, JSON.stringify(S)); daCaricare = false; render();
+    localStorage.setItem(KEY, JSON.stringify(S)); render();
   } else if (cambiato && sporco) {
     S = unisci(S, remoto); if (S.sedute) P.sedute = S.sedute;
     S.aggiornato = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); render();
@@ -1239,7 +1243,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.10.1";
+const VERSIONE = "1.10.2";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
@@ -1254,7 +1258,7 @@ function render() {
 async function avvio() {
   if (CFG.token && CFG.repo && S.allenamenti.length === 0 && Object.keys(S.pesi).length === 0) {
     // telefono nuovo o dati cancellati: provo a recuperare il backup
-    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = { ...nuovoStato(), ...remoto }; localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } } catch (e) { console.warn(e); }
+    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = { ...nuovoStato(), ...remoto }; localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
   }
   controllaAdattamento();
   if (S.attivo) { tab = "allena"; tieniAcceso(true); }
