@@ -897,7 +897,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.4.0";
+const VERSIONE = "1.4.1";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
@@ -921,5 +921,5 @@ async function avvio() {
   if (CFG.ultimoBackup) statoSync("backup ✓", "ok");
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); } });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
 avvio();
