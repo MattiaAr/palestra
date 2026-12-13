@@ -45,12 +45,14 @@ function nuovoStato() {
   };
 }
 let S = load();
+if (S.sedute) P.sedute = S.sedute; // scheda modificata dall'app
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return { ...nuovoStato(), ...s }; } catch (e) { /* stato rovinato: si riparte */ }
   return nuovoStato();
 }
 function save(sync = true) {
+  if (S.sedute) P.sedute = S.sedute;
   S.aggiornato = Date.now();
   localStorage.setItem(KEY, JSON.stringify(S));
   if (sync) programmaBackup();
@@ -446,12 +448,18 @@ function vAllena() {
     ${P.ordine.filter((x) => x !== ps).map((x) => `<button class="btn ghost" data-start="${x}">Fai invece ${P.sedute[x].nome}</button>`).join("")}
   </section>
   <section class="card">
+    <h2>La tua scheda</h2>
+    ${P.ordine.map((k) => `<h3 class="sez" style="margin-top:12px">${P.sedute[k].nome}</h3><ul class="plain ex-edit">${P.sedute[k].esercizi.map((e, i) => `<li><span>${esc(e.nome)}<small>${e.serie} × ${e.repMin}-${e.repMax} · ${e.rest}s</small></span><span class="ex-btns"><button data-su="${k}:${i}" ${i ? "" : "disabled"}>↑</button><button data-giu="${k}:${i}" ${i < P.sedute[k].esercizi.length - 1 ? "" : "disabled"}>↓</button><button data-modex="${k}:${i}">✎</button></span></li>`).join("")}</ul>
+      <button class="btn ghost" data-nuovoex="${k}">+ Aggiungi esercizio a ${P.sedute[k].nome}</button>`).join("")}
+  </section>
+  <section class="card">
     <h2>Ultimi allenamenti</h2>
     ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${esc(nomeSeduta(a))} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
   </section>`;
 }
+const eserciziAttivi = (a) => [...P.sedute[a.seduta].esercizi, ...(a.altri || [])];
 function vAllenaAttivo() {
-  const a = S.attivo, sed = P.sedute[a.seduta];
+  const a = S.attivo, sed = { ...P.sedute[a.seduta], esercizi: eserciziAttivi(a) };
   const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
   const corrente = sed.esercizi.find((e) => (a.esercizi[e.id] || []).length < e.serie);
   return `
@@ -480,6 +488,7 @@ function vAllenaAttivo() {
       ${fatte.length >= totale ? `<button class="link" data-extra="${e.id}">+ serie extra</button>` : ""}
     </section>`;
   }).join("")}
+  <button class="btn" id="addEx">+ Aggiungi un esercizio</button>
   <section class="card">
     <button class="btn primary" id="fine">Termina e salva</button>
     <button class="btn danger" id="annullaAll">Annulla allenamento</button>
@@ -494,8 +503,15 @@ function bindAllena() {
     if (!confirm("Eliminare questo allenamento?")) return;
     S.allenamenti = S.allenamenti.filter((a) => a.id !== b.dataset.delAll); save(); render();
   }));
+  const copiaScheda = () => { if (!S.sedute) S.sedute = JSON.parse(JSON.stringify(P.sedute)); return S.sedute; };
+  const sposta = (k, i, d) => { const l = copiaScheda()[k].esercizi; [l[i], l[i + d]] = [l[i + d], l[i]]; save(); render(); };
+  document.querySelectorAll("[data-su]").forEach((b) => (b.onclick = () => { const [k, i] = b.dataset.su.split(":"); sposta(k, +i, -1); }));
+  document.querySelectorAll("[data-giu]").forEach((b) => (b.onclick = () => { const [k, i] = b.dataset.giu.split(":"); sposta(k, +i, 1); }));
+  document.querySelectorAll("[data-modex]").forEach((b) => (b.onclick = () => { const [k, i] = b.dataset.modex.split(":"); foglioEsercizio(+i, k, false); }));
+  document.querySelectorAll("[data-nuovoex]").forEach((b) => (b.onclick = () => foglioEsercizio(null, b.dataset.nuovoex, false)));
   if (!S.attivo) return;
-  const a = S.attivo, sed = P.sedute[a.seduta];
+  const a = S.attivo, sed = { esercizi: eserciziAttivi(a) };
+  $("#addEx").onclick = () => foglioEsercizio(null, a.seduta, true);
   document.querySelectorAll("[data-set]").forEach((b) => (b.onclick = () => {
     const id = b.dataset.set, ex = sed.esercizi.find((e) => e.id === id);
     const w = num($(`#w-${id}`).value) ?? 0, r = num($(`#r-${id}`).value);
@@ -533,8 +549,9 @@ function vDieta() {
   <section class="card">
     <h2>Aggiungi</h2>
     <label>Pasto<select id="pasto">${PASTI.map((p) => `<option ${p === pastoProbabile() ? "selected" : ""}>${p}</option>`).join("")}</select></label>
-    <label>Cibo<select id="cibo">${cibi.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join("")}</select></label>
-    <div class="row"><label class="grow">Grammi<input id="grammi" inputmode="decimal" value="${cibi[0] ? cibi[0].porzione : ""}"></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
+    <label>Cibo<input id="filtroCibo" placeholder="Cerca nei tuoi cibi…" autocomplete="off"><select id="cibo">${cibi.map((c) => `<option value="${c.id}" ${c.id === ciboScelto ? "selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></label>
+    <button class="btn ghost" id="nuovoCibo2">+ Cibo nuovo (cerca online o codice a barre)</button>
+    <div class="row"><label class="grow">Grammi<input id="grammi" inputmode="decimal" value="${(cibi.find((c) => c.id === ciboScelto) || cibi[0] || {}).porzione ?? ""}"></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
     <p class="muted" id="anteprima"></p>
     <button class="btn ghost" id="copiaIeri">Copia i pasti del giorno prima</button>
   </section>
@@ -563,7 +580,7 @@ function bindDieta() {
     const c = S.cibi.find((x) => x.id === $("#cibo").value), g = num($("#grammi").value) || 0;
     $("#anteprima").textContent = c ? `${r0(c.kcal * g / 100)} kcal · P ${r1(c.p * g / 100)} · C ${r1(c.c * g / 100)} · G ${r1(c.f * g / 100)}` : "";
   };
-  $("#cibo").onchange = () => { const c = S.cibi.find((x) => x.id === $("#cibo").value); if (c) $("#grammi").value = c.porzione; anteprima(); };
+  $("#cibo").onchange = () => { ciboScelto = $("#cibo").value; const c = S.cibi.find((x) => x.id === $("#cibo").value); if (c) $("#grammi").value = c.porzione; anteprima(); };
   $("#grammi").oninput = anteprima; anteprima();
   $("#aggiungi").onclick = () => {
     const g = num($("#grammi").value); if (!g) return;
@@ -578,17 +595,132 @@ function bindDieta() {
   document.querySelectorAll("[data-del-voce]").forEach((b) => (b.onclick = () => { S.pasti[d] = S.pasti[d].filter((x) => x.id !== b.dataset.delVoce); save(); render(); }));
   document.querySelectorAll("[data-edit-cibo]").forEach((b) => (b.onclick = () => modificaCibo(S.cibi.find((c) => c.id === b.dataset.editCibo))));
   $("#nuovoCibo").onclick = () => modificaCibo(null);
+  $("#nuovoCibo2").onclick = () => modificaCibo(null);
+  $("#filtroCibo").oninput = (e) => {
+    const q = e.target.value.toLowerCase().trim(), sel = $("#cibo");
+    let primo = null;
+    [...sel.options].forEach((o) => { const ok = !q || o.textContent.toLowerCase().includes(q); o.hidden = !ok; if (ok && !primo) primo = o; });
+    if (primo && sel.selectedOptions[0]?.hidden) { sel.value = primo.value; sel.onchange(); }
+  };
 }
+let ciboScelto = null;
+// ---------- foglio (pannello dal basso) ----------
+function foglio(html, bind) {
+  const el = document.createElement("div");
+  el.className = "sheet-bg";
+  el.innerHTML = `<div class="sheet"><div class="sheet-grip"></div>${html}</div>`;
+  document.body.appendChild(el);
+  const chiudi = () => { el.classList.add("out"); setTimeout(() => el.remove(), 200); };
+  el.onclick = (e) => { if (e.target === el || e.target.closest("[data-chiudi]")) chiudi(); };
+  bind(el, chiudi);
+}
+const campo = (id, label, val = "", attr = 'inputmode="decimal"') => `<label class="grow">${label}<input id="${id}" value="${esc(val ?? "")}" ${attr}></label>`;
+
 function modificaCibo(c) {
-  const nome = prompt("Nome del cibo", c ? c.nome : ""); if (nome === null) return;
-  if (c && nome.trim() === "") { if (confirm(`Eliminare "${c.nome}"?`)) { S.cibi = S.cibi.filter((x) => x.id !== c.id); save(); render(); } return; }
-  const v = prompt("Per 100 g: kcal, proteine, carboidrati, grassi, porzione in g\n(separati da spazio, es: 100 23 0 1 150)", c ? `${c.kcal} ${c.p} ${c.c} ${c.f} ${c.porzione}` : "");
-  if (v === null) return;
-  const n = v.trim().split(/\s+/).map(num);
-  if (n.length < 4 || n.slice(0, 4).some((x) => x === null)) { alert("Servono almeno 4 numeri: kcal proteine carboidrati grassi"); return; }
-  const dati = { nome: nome.trim(), kcal: n[0], p: n[1], c: n[2], f: n[3], porzione: n[4] || 100 };
-  if (c) Object.assign(c, dati); else S.cibi.push({ id: uid(), ...dati });
-  save(); render();
+  const haScanner = "BarcodeDetector" in window && navigator.mediaDevices;
+  foglio(`
+    <h2>${c ? "Modifica cibo" : "Cibo nuovo"}</h2>
+    ${c ? "" : `<div class="cerca-off"><div class="row"><label class="grow">Cerca nella banca dati<input id="qOff" placeholder="es. Crocc'ole Findus" autocomplete="off"></label><button class="btn small" id="vaiOff">Cerca</button></div>
+      <div class="row">${campo("codice", "o scrivi il codice a barre", "", 'inputmode="numeric" placeholder="8001234567890"')}<button class="btn small ghost" id="vaiCod">Vai</button></div>
+      ${haScanner ? `<button class="btn ghost" id="scan">📷 Scansiona il codice a barre</button><video id="cam" playsinline hidden></video>` : ""}
+      <div id="risOff"></div><p class="muted small">Dati da Open Food Facts: controlla che coincidano con l'etichetta.</p></div>`}
+    <h3 class="sez">Valori per 100 g</h3>
+    ${campo("cNome", "Nome", c?.nome, 'autocomplete="off"')}
+    <div class="row">${campo("cKcal", "Kcal", c?.kcal)}${campo("cP", "Proteine", c?.p)}</div>
+    <div class="row">${campo("cC", "Carboidrati", c?.c)}${campo("cF", "Grassi", c?.f)}</div>
+    ${campo("cPor", "Porzione abituale (g)", c?.porzione ?? 100)}
+    <button class="btn primary" id="cSalva">Salva</button>
+    ${c ? `<button class="btn danger" id="cElimina">Elimina</button>` : ""}
+    <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
+    const riempi = (p) => {
+      const n = p.nutriments || {}, kcal = n["energy-kcal_100g"] ?? (n["energy_100g"] ? n["energy_100g"] / 4.184 : null);
+      $("#cNome", el).value = [p.product_name_it || p.product_name, p.brands && p.brands.split(",")[0]].filter(Boolean).join(" · ");
+      $("#cKcal", el).value = kcal != null ? r0(kcal) : ""; $("#cP", el).value = n.proteins_100g != null ? r1(n.proteins_100g) : "";
+      $("#cC", el).value = n.carbohydrates_100g != null ? r1(n.carbohydrates_100g) : ""; $("#cF", el).value = n.fat_100g != null ? r1(n.fat_100g) : "";
+      if (p.serving_quantity) $("#cPor", el).value = r0(+p.serving_quantity);
+      $("#cNome", el).scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    const CAMPI = "product_name,product_name_it,brands,nutriments,serving_quantity,code";
+    const mostra = (lista) => {
+      const box = $("#risOff", el);
+      box.innerHTML = lista.length ? `<ul class="plain off-list">${lista.map((p, i) => `<li data-i="${i}"><b>${esc(p.product_name_it || p.product_name || "?")}</b><small>${esc(p.brands || "")} · ${p.nutriments && p.nutriments["energy-kcal_100g"] != null ? r0(p.nutriments["energy-kcal_100g"]) + " kcal/100 g" : "kcal mancanti"}</small></li>`).join("")}</ul>` : `<p class="muted">Nessun risultato. Inserisci i valori a mano dall'etichetta.</p>`;
+      box.querySelectorAll("[data-i]").forEach((li) => (li.onclick = () => riempi(lista[+li.dataset.i])));
+    };
+    const perCodice = async (code) => {
+      $("#risOff", el).innerHTML = `<p class="muted">Cerco ${esc(code)}…</p>`;
+      try { const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${CAMPI}`); const j = await r.json();
+        if (j.product) { mostra([j.product]); riempi(j.product); } else mostra([]); }
+      catch (e) { $("#risOff", el).innerHTML = `<p class="muted">Ricerca non riuscita (serve internet).</p>`; }
+    };
+    if (!c) {
+      const cerca = async () => {
+        const q = $("#qOff", el).value.trim(); if (!q) return;
+        $("#risOff", el).innerHTML = `<p class="muted">Cerco…</p>`;
+        try {
+          const r = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=12&fields=${CAMPI}`);
+          const j = await r.json(); mostra((j.products || []).filter((p) => p.product_name || p.product_name_it));
+        } catch (e) { $("#risOff", el).innerHTML = `<p class="muted">Ricerca non riuscita (serve internet).</p>`; }
+      };
+      $("#vaiOff", el).onclick = cerca; $("#qOff", el).onkeydown = (e) => { if (e.key === "Enter") cerca(); };
+      $("#vaiCod", el).onclick = () => { const v = $("#codice", el).value.replace(/\D/g, ""); if (v) perCodice(v); };
+      if (haScanner) $("#scan", el).onclick = async () => {
+        const video = $("#cam", el);
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+          video.srcObject = stream; video.hidden = false; await video.play();
+          const det = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+          const stop = () => { stream.getTracks().forEach((t) => t.stop()); video.hidden = true; };
+          const giro = async () => {
+            if (!el.isConnected) return stop();
+            const cod = await det.detect(video).catch(() => []);
+            if (cod.length) { stop(); if (navigator.vibrate) navigator.vibrate(60); $("#codice", el).value = cod[0].rawValue; perCodice(cod[0].rawValue); }
+            else requestAnimationFrame(giro);
+          };
+          giro();
+        } catch (e) { alert("Non riesco ad aprire la fotocamera: " + e.message); }
+      };
+    }
+    $("#cSalva", el).onclick = () => {
+      const dati = { nome: $("#cNome", el).value.trim(), kcal: num($("#cKcal", el).value), p: num($("#cP", el).value) ?? 0, c: num($("#cC", el).value) ?? 0, f: num($("#cF", el).value) ?? 0, porzione: num($("#cPor", el).value) || 100 };
+      if (!dati.nome || dati.kcal == null) { alert("Servono almeno il nome e le kcal."); return; }
+      if (c) Object.assign(c, dati); else { const nuovo = { id: uid(), ...dati }; S.cibi.push(nuovo); ciboScelto = nuovo.id; }
+      save(); chiudi(); render();
+    };
+    if (c) $("#cElimina", el).onclick = () => { if (confirm(`Eliminare "${c.nome}"?`)) { S.cibi = S.cibi.filter((x) => x.id !== c.id); save(); chiudi(); render(); } };
+  });
+}
+
+// esercizio: i = indice nella seduta (null = nuovo); soloOggi = durante l'allenamento
+function foglioEsercizio(i, seduta, inAllenamento) {
+  const e = i != null ? P.sedute[seduta].esercizi[i] : null;
+  const noti = tuttiGliEsercizi().map((x) => x.nome.split(" (")[0]);
+  foglio(`
+    <h2>${e ? "Modifica esercizio" : "Esercizio nuovo"}</h2>
+    <label class="grow">Nome<input id="eNome" list="eNoti" value="${esc(e?.nome || "")}" placeholder="es. Cable Crossover" autocomplete="off"></label>
+    <datalist id="eNoti">${[...new Set(noti)].map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+    <div class="row">${campo("eSerie", "Serie", e?.serie ?? 3, 'inputmode="numeric"')}${campo("eMin", "Rip. min", e?.repMin ?? 8, 'inputmode="numeric"')}${campo("eMax", "Rip. max", e?.repMax ?? 12, 'inputmode="numeric"')}</div>
+    <div class="row">${campo("eRest", "Recupero (s)", e?.rest ?? 90, 'inputmode="numeric"')}${campo("eStep", "Aumento (kg)", e?.step ?? 2.5)}</div>
+    <label class="check"><input type="checkbox" id="eGambe" ${e?.gambe ? "checked" : ""}> Esercizio per le gambe</label>
+    ${inAllenamento ? `<label class="check"><input type="checkbox" id="eScheda" checked> Aggiungilo anche alla ${P.sedute[seduta].nome} per le prossime volte</label>` : ""}
+    <button class="btn primary" id="eSalva">Salva</button>
+    ${e ? `<button class="btn danger" id="eElimina">Togli dalla scheda</button>` : ""}
+    <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
+    $("#eSalva", el).onclick = () => {
+      const nome = $("#eNome", el).value.trim(); if (!nome) { alert("Scrivi il nome."); return; }
+      const dati = { nome, serie: num($("#eSerie", el).value) || 3, repMin: num($("#eMin", el).value) || 8, repMax: num($("#eMax", el).value) || 12, rest: num($("#eRest", el).value) || 90, step: num($("#eStep", el).value) ?? 2.5, gambe: $("#eGambe", el).checked };
+      // stesso nome di un esercizio già fatto (es. da Lyfta): riusa il suo id, così l'app ritrova i carichi
+      const esistente = tuttiGliEsercizi().find((x) => chiaveNome(x.nome) === chiaveNome(nome));
+      if (!S.sedute) S.sedute = JSON.parse(JSON.stringify(P.sedute));
+      if (e) Object.assign(S.sedute[seduta].esercizi[i], dati);
+      else {
+        const nuovo = { id: esistente ? esistente.id : "ex-" + slug(nome), ...dati };
+        if (!inAllenamento || $("#eScheda", el).checked) S.sedute[seduta].esercizi.push(nuovo);
+        else (S.attivo.altri = S.attivo.altri || []).push(nuovo);
+      }
+      save(); chiudi(); render();
+    };
+    if (e) $("#eElimina", el).onclick = () => { if (!confirm(`Togliere "${e.nome}" dalla ${P.sedute[seduta].nome}? I carichi registrati restano.`)) return; if (!S.sedute) S.sedute = JSON.parse(JSON.stringify(P.sedute)); S.sedute[seduta].esercizi.splice(i, 1); save(); chiudi(); render(); };
+  });
 }
 
 function graficoPeso() {
@@ -999,7 +1131,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.6.0";
+const VERSIONE = "1.7.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
