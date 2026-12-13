@@ -807,41 +807,93 @@ function statWrapped(anno) {
 function apriWrapped(anno) {
   const w = statWrapped(anno);
   const it = (n) => String(n).replace(".", ",");
-  const tonn = it(Math.round(w.volume / 100) / 10), auto = Math.round(w.volume / 1300);
+  const tonn = Math.round(w.volume / 100) / 10, auto = Math.round(w.volume / 1300);
+  // rv: elemento che entra con ritardo; cnt: numero che conta da 0
+  const rv = (html, d, cls = "") => `<div class="rv ${cls}" style="--d:${d}s">${html}</div>`;
+  const cnt = (n, dec = 0) => `<span class="cnt" data-n="${n}" data-dec="${dec}">0</span>`;
+  const blobs = `<div class="blobs"><i></i><i></i><i></i></div><div class="grain"></div>`;
+  const slide = (cls, html) => `<div class="sl ${cls}">${blobs}<div class="sl-in">${html}</div></div>`;
   const slides = [];
-  slides.push(`<div class="sl s1"><small>Wrapped</small><h1>Il tuo ${anno}<br>in palestra</h1><p>Tocca per andare avanti</p></div>`);
-  if (!w.n) slides.push(`<div class="sl s2"><h2>Nessun allenamento registrato nel ${anno}.</h2><p>Importa lo storico Lyfta da Altro, oppure torna a fine anno.</p></div>`);
+  slides.push(slide("s1", `${rv(`<small>Wrapped ${anno}</small>`, 0.1)}
+    <h1 class="title">${["Il", "tuo", String(anno), "in", "palestra"].map((p, i) => `<span class="word" style="--d:${0.3 + i * 0.18}s">${p}</span>`).join(" ")}</h1>
+    ${rv(`<p>Tocca a destra per andare avanti.<br>Tieni premuto per fermare.</p>`, 1.5)}`));
+  if (!w.n) slides.push(slide("s2", rv(`<h2>Nessun allenamento registrato nel ${anno}.</h2>`, 0.2)));
   else {
-    slides.push(`<div class="sl s2"><p>Quest'anno ti sei allenato</p><div class="big">${w.n}</div><p>volte, per un totale di <b>${it(w.ore)} ore</b>.</p></div>`);
-    slides.push(`<div class="sl s3"><p>Hai spostato</p><div class="big">${tonn}<span>t</span></div><p>Come sollevare <b>${auto} automobili</b>.<br>${w.serie} serie, ${w.ripetizioni} ripetizioni.</p></div>`);
-    if (w.top.length) slides.push(`<div class="sl s4"><p>I tuoi esercizi preferiti</p><ol>${w.top.map((e, i) => `<li><span>${i + 1}</span>${esc(e.nome)}<em>${e.serie} serie</em></li>`).join("")}</ol></div>`);
-    if (w.crescita.length) { const c = w.crescita[0]; slides.push(`<div class="sl s5"><p>Dove sei cresciuto di più</p><h2>${esc(c.nome)}</h2><div class="big">+${c.pct}<span>%</span></div><p>da ${it(c.primo)} a ${it(c.max)} kg</p>${w.crescita.slice(1, 4).map((e) => `<div class="mini">${esc(e.nome)} <b>+${e.pct}%</b></div>`).join("")}</div>`); }
+    slides.push(slide("s2", `${rv(`<p>Quest'anno ti sei allenato</p>`, 0.1)}${rv(`<div class="big">${cnt(w.n)}</div>`, 0.4, "pop")}${rv(`<p>volte</p>`, 0.9)}
+      ${rv(`<p class="sub2">per un totale di <b>${cnt(w.ore, 1)} ore</b> in palestra.<br>Una seduta media dura <b>${w.durataMedia} minuti</b>.</p>`, 1.6)}`));
+    slides.push(slide("s3", `${rv(`<p>Hai spostato</p>`, 0.1)}${rv(`<div class="big">${cnt(tonn, 1)}<span class="u">t</span></div>`, 0.4, "pop")}
+      ${rv(`<p>Come sollevare <b>${auto} automobili</b>.</p>`, 1.4)}
+      <div class="cars">${Array.from({ length: Math.min(auto, 60) }, (_, i) => `<i style="--d:${1.8 + i * 0.03}s">🚗</i>`).join("")}</div>
+      ${rv(`<p class="sub2">${w.serie} serie · ${w.ripetizioni} ripetizioni</p>`, 3)}`));
+    if (w.top.length) slides.push(slide("s4", `${rv(`<p>I tuoi esercizi preferiti</p>`, 0.1)}
+      <ol>${w.top.map((e, i) => `<li class="rv slide-in" style="--d:${0.5 + (w.top.length - 1 - i) * 0.45}s"><span>${i + 1}</span><div>${esc(e.nome)}<em>${e.serie} serie</em></div></li>`).join("")}</ol>`));
+    if (w.crescita.length) { const c = w.crescita[0]; slides.push(slide("s5", `${rv(`<p>Dove sei cresciuto di più</p>`, 0.1)}${rv(`<h2>${esc(c.nome)}</h2>`, 0.5)}
+      ${rv(`<div class="big">+${cnt(c.pct)}<span class="u">%</span></div>`, 0.9, "pop")}${rv(`<p>da <b>${it(c.primo)}</b> a <b>${it(c.max)} kg</b></p>`, 1.8)}
+      ${w.crescita.slice(1, 4).map((e, i) => rv(`<div class="mini">${esc(e.nome)} <b>+${e.pct}%</b></div>`, 2.4 + i * 0.25)).join("")}`)); }
     const maxM = Math.max(...w.perMese, 1);
-    slides.push(`<div class="sl s6"><p>Il tuo mese migliore</p><h2>${["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"][w.meseTop]}</h2><div class="months">${w.perMese.map((v, i) => `<div class="m ${i === w.meseTop ? "on" : ""}"><i style="height:${(v / maxM) * 100}%"></i><span>${w.mesi[i][0]}</span></div>`).join("")}</div><p>${w.perMese[w.meseTop]} allenamenti in un mese.</p></div>`);
-    if (w.sera) slides.push(`<div class="sl s7"><p>Sei un animale notturno</p><div class="big">${Math.round((w.sera / w.n) * 100)}<span>%</span></div><p>dei tuoi allenamenti è dopo le 17.</p></div>`);
-    if (w.best) slides.push(`<div class="sl s8"><p>La tua streak più lunga</p><div class="big">🔥 ${w.best}</div><p>settimane di fila con ${P.sedutePerSettimana} sedute.</p></div>`);
+    slides.push(slide("s6", `${rv(`<p>Il tuo mese migliore</p>`, 0.1)}${rv(`<h2 class="cap">${MESI[w.meseTop]}</h2>`, 0.4, "pop")}
+      <div class="months">${w.perMese.map((v, i) => `<div class="m ${i === w.meseTop ? "on" : ""}"><i style="--h:${(v / maxM) * 100}%;--d:${0.8 + i * 0.08}s"></i><span>${w.mesi[i][0]}</span></div>`).join("")}</div>
+      ${rv(`<p><b>${w.perMese[w.meseTop]}</b> allenamenti in un mese.</p>`, 2)}`));
+    if (w.sera) slides.push(slide("s7", `<div class="stars">${Array.from({ length: 40 }, () => `<i style="left:${Math.random() * 100}%;top:${Math.random() * 100}%;--d:${Math.random() * 3}s"></i>`).join("")}</div>
+      ${rv(`<p>Sei un animale notturno</p>`, 0.1)}${rv(`<div class="big">${cnt(Math.round((w.sera / w.n) * 100))}<span class="u">%</span></div>`, 0.5, "pop")}
+      ${rv(`<p>dei tuoi allenamenti è dopo le 17.<br>Il tuo giorno preferito è il <b>${w.giornoTop}</b>.</p>`, 1.4)}`));
+    if (w.best) slides.push(slide("s8", `${rv(`<p>La tua streak più lunga</p>`, 0.1)}${rv(`<div class="flame">🔥</div>`, 0.4, "pop")}
+      ${rv(`<div class="big">${cnt(w.best)}</div>`, 0.8)}${rv(`<p>settimane di fila con ${P.sedutePerSettimana} sedute.<br>Il prossimo anno si batte.</p>`, 1.5)}`));
   }
-  if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(`<div class="sl s9"><p>Sulla bilancia</p><div class="big">${d > 0 ? "+" : ""}${it(d)}<span>kg</span></div><p>da ${it(w.pesoInizio)} a ${it(r1(w.pesoFine))} kg.</p></div>`); }
-  slides.push(`<div class="sl s10"><small>Wrapped ${anno}</small><h2>Il riepilogo</h2><div class="grid">
-    <div><b>${w.n}</b><span>allenamenti</span></div><div><b>${it(w.ore)}</b><span>ore</span></div>
-    <div><b>${tonn} t</b><span>sollevate</span></div><div><b>🔥 ${w.best}</b><span>streak record</span></div>
-    ${w.top[0] ? `<div class="wide"><b>${esc(w.top[0].nome)}</b><span>esercizio preferito</span></div>` : ""}
-    ${w.pesoInizio && w.pesoFine ? `<div><b>${it(r1(w.pesoFine - w.pesoInizio))} kg</b><span>peso</span></div>` : ""}
-    ${w.creatina ? `<div><b>${w.creatina}</b><span>giorni di creatina</span></div>` : ""}
-  </div><p class="fine">Tocca per chiudere</p></div>`);
+  if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(slide("s9", `${rv(`<p>Sulla bilancia</p>`, 0.1)}
+    ${rv(`<div class="big">${d > 0 ? "+" : "−"}${cnt(Math.abs(d), 1)}<span class="u">kg</span></div>`, 0.5, "pop")}
+    ${rv(`<div class="scale"><b>${it(w.pesoInizio)}</b><i></i><b>${it(r1(w.pesoFine))}</b></div>`, 1.3)}`)); }
+  const card = (html, i, cls = "") => `<div class="rv pop ${cls}" style="--d:${0.5 + i * 0.15}s">${html}</div>`;
+  slides.push(slide("s10", `${rv(`<small>Wrapped ${anno}</small>`, 0.1)}${rv(`<h2>Il riepilogo</h2>`, 0.25)}<div class="grid">
+    ${card(`<b>${w.n}</b><span>allenamenti</span>`, 0)}${card(`<b>${it(w.ore)}</b><span>ore</span>`, 1)}
+    ${card(`<b>${it(tonn)} t</b><span>sollevate</span>`, 2)}${card(`<b>🔥 ${w.best}</b><span>streak record</span>`, 3)}
+    ${w.top[0] ? card(`<b>${esc(w.top[0].nome)}</b><span>esercizio preferito</span>`, 4, "wide") : ""}
+    ${w.crescita[0] ? card(`<b>+${w.crescita[0].pct}%</b><span>${esc(w.crescita[0].nome)}</span>`, 5) : ""}
+    ${w.pesoInizio && w.pesoFine ? card(`<b>${it(r1(w.pesoFine - w.pesoInizio))} kg</b><span>peso</span>`, 6) : ""}
+  </div>${rv(`<p class="fine">Tocca per chiudere</p>`, 1.8)}<div class="confetti">${Array.from({ length: 36 }, (_, i) => `<i style="left:${Math.random() * 100}%;--d:${0.6 + Math.random() * 1.2}s;--r:${Math.random() * 720 - 360}deg;--c:${["#4fd1a5", "#6aa8ff", "#f2b84b", "#ff6b9a", "#c6ff3d"][i % 5]}"></i>`).join("")}</div>`));
+
+  const DUR = 7000;
   const el = document.createElement("div");
   el.id = "wrapped";
   el.innerHTML = `<div class="bars">${slides.map(() => "<i><b></b></i>").join("")}</div><button class="close" aria-label="Chiudi">✕</button>${slides.join("")}`;
   document.body.appendChild(el);
-  let i = 0, timer = null;
+  let i = 0, timer = null, partito = 0, resto = DUR, premuto = 0, fermo = false;
+  const conta = (sl) => sl.querySelectorAll(".cnt").forEach((c) => {
+    const fine = +c.dataset.n, dec = +c.dataset.dec, ritardo = (parseFloat(c.closest(".rv")?.style.getPropertyValue("--d")) || 0) * 1000, durata = 1400;
+    c.textContent = "0";
+    setTimeout(() => {
+      const t0 = performance.now();
+      const passo = (t) => {
+        const k = Math.min(1, (t - t0) / durata), e = 1 - Math.pow(2, -10 * k);
+        c.textContent = (k >= 1 ? fine : fine * e).toFixed(dec).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, dec ? "" : ".");
+        if (k < 1 && el.isConnected) requestAnimationFrame(passo);
+      };
+      requestAnimationFrame(passo);
+    }, ritardo);
+  });
+  const avvia = (ms) => { clearTimeout(timer); partito = Date.now(); resto = ms; timer = setTimeout(() => vai(i + 1), ms); };
   const vai = (n) => {
-    if (n >= slides.length) return chiudi(); i = Math.max(0, n);
-    el.querySelectorAll(".sl").forEach((s, k) => s.classList.toggle("on", k === i));
+    if (n >= slides.length) return chiudi();
+    i = Math.max(0, n);
+    el.querySelectorAll(".sl").forEach((s, k) => { s.classList.toggle("on", k === i); s.classList.toggle("prev", k < i); });
     el.querySelectorAll(".bars i").forEach((b, k) => (b.className = k < i ? "done" : k === i ? "now" : ""));
-    clearTimeout(timer); timer = setTimeout(() => vai(i + 1), 7000);
+    el.classList.remove("paused");
+    conta(el.querySelectorAll(".sl")[i]);
+    if (navigator.vibrate) navigator.vibrate(8);
+    avvia(DUR);
   };
-  const chiudi = () => { clearTimeout(timer); el.remove(); };
-  el.onclick = (e) => { if (e.target.closest(".close")) return chiudi(); vai(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1); };
+  const chiudi = () => { clearTimeout(timer); el.classList.add("out"); setTimeout(() => el.remove(), 300); };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".close")) return;
+    premuto = Date.now();
+    setTimeout(() => { if (premuto && Date.now() - premuto >= 250) { fermo = true; clearTimeout(timer); resto -= Date.now() - partito; el.classList.add("paused"); } }, 260);
+  });
+  el.addEventListener("pointerup", (e) => {
+    if (e.target.closest(".close")) return chiudi();
+    const tenuto = fermo; premuto = 0; fermo = false;
+    if (tenuto) { el.classList.remove("paused"); avvia(Math.max(300, resto)); return; }
+    vai(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1);
+  });
   vai(0);
 }
 
@@ -897,7 +949,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.4.1";
+const VERSIONE = "1.5.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
