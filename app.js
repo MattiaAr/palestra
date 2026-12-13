@@ -1290,7 +1290,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.12.0";
+const VERSIONE = "1.13.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
