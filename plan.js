@@ -33,6 +33,8 @@ window.PIANO = {
     }
   },
   ordine: ["A", "B"],
+  // Per il wrapped: peso da cui sei partito quest'anno.
+  profilo: { pesoIniziale: 96, annoPesoIniziale: 2026 },
   sedutePerSettimana: 3,
   giorniJudo: [2, 4], // 0 = domenica, 2 = martedì, 4 = giovedì
 

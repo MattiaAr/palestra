@@ -55,8 +55,10 @@ function save(sync = true) {
 }
 
 // ---------- allenamento ----------
+const nomeSeduta = (a) => (P.sedute[a.seduta] && P.sedute[a.seduta].nome) || a.titolo || "Allenamento";
+function ordinaAllenamenti() { S.allenamenti.sort((x, y) => (x.data + (x.ora || "")).localeCompare(y.data + (y.ora || ""))); }
 function prossimaSeduta() {
-  const ultimo = S.allenamenti[S.allenamenti.length - 1];
+  const ultimo = [...S.allenamenti].reverse().find((a) => P.ordine.includes(a.seduta));
   if (!ultimo) return P.ordine[0];
   const i = P.ordine.indexOf(ultimo.seduta);
   return P.ordine[(i + 1) % P.ordine.length];
@@ -65,8 +67,8 @@ function ultimeSerie(exId, primaDi) {
   for (let i = S.allenamenti.length - 1; i >= 0; i--) {
     const a = S.allenamenti[i];
     if (primaDi && a.id === primaDi) continue;
-    const s = a.esercizi[exId];
-    if (s && s.length) return { data: a.data, serie: s };
+    const s = (a.esercizi[exId] || []).filter((x) => !x.warm);
+    if (s.length) return { data: a.data, serie: s };
   }
   return null;
 }
@@ -86,7 +88,7 @@ function sedutaSettimana(data = oggi()) {
 function avvisoGambe(seduta) {
   if (!isJudo(addDays(oggi(), -1))) return "";
   if (!P.sedute[seduta].esercizi.some((e) => e.gambe)) return "";
-  return "Ieri hai fatto judo: le gambe potrebbero essere ancora stanche. Se lo squat o lo stacco non salgono, resta sul carico della volta scorsa.";
+  return "Ieri hai fatto judo: le gambe potrebbero essere ancora stanche. Se le presse non salgono, resta sul carico della volta scorsa.";
 }
 
 // ---------- giorni off, giustificativi, streak ----------
@@ -369,7 +371,7 @@ function vAllena() {
   </section>
   <section class="card">
     <h2>Ultimi allenamenti</h2>
-    ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${P.sedute[a.seduta].nome} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
+    ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${esc(nomeSeduta(a))} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
   </section>`;
 }
 function vAllenaAttivo() {
@@ -434,7 +436,9 @@ function bindAllena() {
   $("#fine").onclick = () => {
     const vuoto = !Object.values(a.esercizi).some((s) => s.length);
     if (vuoto && !confirm("Non hai registrato nessuna serie. Salvare lo stesso?")) return;
-    S.allenamenti.push({ id: a.id, data: a.data, seduta: a.seduta, esercizi: a.esercizi });
+    const ora = a.inizio ? new Date(a.inizio).toTimeString().slice(0, 5) : "";
+    S.allenamenti.push({ id: a.id, data: a.data, seduta: a.seduta, esercizi: a.esercizi, ora, durata: a.inizio ? Math.round((Date.now() - a.inizio) / 1000) : 0 });
+    ordinaAllenamenti();
     S.attivo = null; save(); tieniAcceso(false); clearInterval(timerId); $("#timer").hidden = true; vai("oggi");
   };
   $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); render(); } };
@@ -531,12 +535,13 @@ function vProgressi() {
   const t = oggi(), ora = mediaPeso(t), prima = mediaPeso(addDays(t, -14));
   const ritmo = ora && prima && ora.n >= 3 && prima.n >= 3 ? r1(((prima.media - ora.media) / 2) * 100) / 100 : null;
   const prossimoAdatt = addDays(S.obiettivi.ultimoAdattamento, P.adattamento.giorni);
-  const esercizi = Object.values(P.sedute).flatMap((s) => s.esercizi);
+  const esercizi = tuttiGliEsercizi();
   const ex = esercizi.find((e) => e.id === esercizioStorico) || esercizi[0];
   const storia = S.allenamenti.filter((a) => a.esercizi[ex.id] && a.esercizi[ex.id].length).slice(-12).reverse();
   const misure = [...S.misure].reverse();
   const sk = streak();
   return `
+  <button class="wrapped-btn" id="apriWrapped"><span>Il tuo ${annoWrapped()}</span><b>Wrapped</b></button>
   <section class="card">
     <div class="row between"><h2>Streak</h2><span class="streak-big">🔥 ${sk.cur}</span></div>
     <p class="muted">Settimane di fila con ${P.sedutePerSettimana} sedute. Record: ${sk.best}. Le settimane giustificate ${REGOLA_GIUST === "congela" ? "la congelano" : REGOLA_GIUST === "riuscita" ? "contano come riuscite" : "non la salvano"}.</p>
@@ -569,6 +574,7 @@ function vProgressi() {
 }
 function bindProgressi() {
   bindCalendario();
+  $("#apriWrapped").onclick = () => apriWrapped(annoWrapped());
   $("#exSel").onchange = (e) => { esercizioStorico = e.target.value; render(); };
   $("#salvaMisure").onclick = () => {
     const vita = num($("#vita").value), braccio = num($("#braccio").value);
@@ -608,6 +614,8 @@ function vImpostazioni() {
     <h2>File</h2>
     <button class="btn ghost" id="esporta">Scarica una copia dei dati</button>
     <label class="btn ghost filebtn">Importa da file<input type="file" id="importa" accept="application/json" hidden></label>
+    <label class="btn ghost filebtn">Importa storico Lyfta (CSV)<input type="file" id="importaLyfta" accept=".csv,text/csv" hidden></label>
+    ${S.allenamenti.some((a) => a.fonte === "lyfta") ? `<p class="muted">Allenamenti importati da Lyfta: ${S.allenamenti.filter((a) => a.fonte === "lyfta").length}</p>` : ""}
   </section>
   <section class="card"><p class="muted">Versione ${VERSIONE}</p></section>`;
 }
@@ -647,6 +655,11 @@ function bindImpostazioni() {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
     a.download = `palestra-${oggi()}.json`; a.click();
   };
+  $("#importaLyfta").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const n = importaLyfta(await f.text()); alert(`Importati ${n.nuovi} allenamenti (${n.aggiornati} già presenti aggiornati).`); render(); }
+    catch (err) { alert("Non riesco a leggere il file: " + err.message); }
+  };
   $("#importa").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { const d = JSON.parse(await f.text()); if (!d.versione) throw new Error("file non valido"); if (confirm("Sostituire i dati del telefono con questo file?")) { S = { ...nuovoStato(), ...d }; save(); render(); } }
@@ -654,11 +667,141 @@ function bindImpostazioni() {
   };
 }
 
+// ---------- import Lyfta ----------
+function leggiCSV(testo) {
+  const righe = []; let riga = [], campo = "", virg = false;
+  testo = testo.replace(/^\uFEFF/, "");
+  for (let i = 0; i < testo.length; i++) {
+    const c = testo[i];
+    if (virg) { if (c === '"') { if (testo[i + 1] === '"') { campo += '"'; i++; } else virg = false; } else campo += c; }
+    else if (c === '"') virg = true;
+    else if (c === ",") { riga.push(campo); campo = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && testo[i + 1] === "\n") i++; riga.push(campo); campo = ""; if (riga.some((x) => x !== "")) righe.push(riga); riga = []; }
+    else campo += c;
+  }
+  riga.push(campo); if (riga.some((x) => x !== "")) righe.push(riga);
+  const [testa, ...resto] = righe;
+  return resto.map((r) => Object.fromEntries(testa.map((h, i) => [h.trim(), (r[i] || "").trim()])));
+}
+const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const chiaveNome = (n) => n.split(" (")[0].trim().toLowerCase();
+function tuttiGliEsercizi() {
+  const lista = Object.values(P.sedute).flatMap((s) => s.esercizi.map((e) => ({ id: e.id, nome: e.nome })));
+  const visti = new Set(lista.map((e) => e.id));
+  for (const a of S.allenamenti) for (const id of Object.keys(a.esercizi)) if (!visti.has(id)) { visti.add(id); lista.push({ id, nome: (a.nomi && a.nomi[id]) || id }); }
+  return lista;
+}
+function importaLyfta(testo) {
+  const righe = leggiCSV(testo);
+  if (!righe.length || !("Exercise" in righe[0]) || !("Date" in righe[0])) throw new Error("non sembra un export di Lyfta");
+  const mappa = {};
+  Object.values(P.sedute).forEach((s) => s.esercizi.forEach((e) => (mappa[chiaveNome(e.nome)] = e.id)));
+  const perData = {};
+  for (const r of righe) {
+    const [giorno, ora] = r.Date.split(" ");
+    const id = "lyfta-" + r.Date.replace(/\D/g, "");
+    const a = (perData[id] = perData[id] || { id, data: giorno, ora: (ora || "").slice(0, 5), seduta: "L", titolo: r.Title || "Allenamento", fonte: "lyfta", esercizi: {}, nomi: {}, durata: 0 });
+    const [h, m, sec] = (r.Duration || "0:0:0").split(":").map(Number); a.durata = (h || 0) * 3600 + (m || 0) * 60 + (sec || 0);
+    const nome = r.Exercise.trim();
+    const exId = mappa[nome.toLowerCase()] || "ly-" + slug(nome);
+    a.nomi[exId] = nome;
+    if (r.Reps === "" && r.Weight === "") continue; // cardio
+    (a.esercizi[exId] = a.esercizi[exId] || []).push({ w: num(r.Weight) || 0, r: num(r.Reps) || 0, ...(r["Set Type"] === "WARMUP_SET" ? { warm: true } : {}) });
+  }
+  let nuovi = 0, aggiornati = 0;
+  for (const a of Object.values(perData)) {
+    const i = S.allenamenti.findIndex((x) => x.id === a.id);
+    if (i >= 0) { S.allenamenti[i] = a; aggiornati++; } else { S.allenamenti.push(a); nuovi++; }
+  }
+  ordinaAllenamenti(); save();
+  return { nuovi, aggiornati };
+}
+
+// ---------- wrapped ----------
+function annoWrapped() { const d = new Date(); return d.getMonth() === 0 && d.getDate() < 15 ? d.getFullYear() - 1 : d.getFullYear(); }
+function statWrapped(anno) {
+  const all = S.allenamenti.filter((a) => a.data.startsWith(String(anno)));
+  const nomi = Object.fromEntries(tuttiGliEsercizi().map((e) => [e.id, e.nome.split(" (")[0]]));
+  let volume = 0, serie = 0, ripetizioni = 0, sec = 0, sera = 0;
+  const perEs = {}, perMese = Array(12).fill(0);
+  for (const a of all) {
+    sec += a.durata || 0; perMese[parseD(a.data).getMonth()]++;
+    if (a.ora && a.ora >= "17:00") sera++;
+    for (const [id, ss] of Object.entries(a.esercizi)) {
+      const vere = ss.filter((x) => !x.warm);
+      const e = (perEs[id] = perEs[id] || { id, nome: nomi[id] || id, serie: 0, primo: null, max: 0, volte: 0 });
+      if (vere.length) e.volte++;
+      for (const x of vere) {
+        volume += x.w * x.r; serie++; ripetizioni += x.r; e.serie++;
+        if (e.primo === null && x.w > 0) e.primo = x.w;
+        e.max = Math.max(e.max, x.w);
+      }
+    }
+  }
+  const lista = Object.values(perEs).filter((e) => e.serie);
+  const top = [...lista].sort((x, y) => y.serie - x.serie).slice(0, 5);
+  const crescita = lista.filter((e) => e.volte >= 3 && e.primo > 0 && e.max > e.primo).map((e) => ({ ...e, pct: Math.round((e.max / e.primo - 1) * 100) })).sort((x, y) => y.pct - x.pct);
+  const mesi = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+  const meseTop = perMese.indexOf(Math.max(...perMese));
+  // streak migliore nell'anno
+  let cur = 0, best = 0;
+  for (let w = inizioSettimana(`${anno}-01-01`); w <= inizioSettimana(`${anno}-12-31`) && w <= oggi(); w = addDays(w, 7)) {
+    const st = settimana(w).stato;
+    if (st === "ok") cur++; else if (st === "mancata") cur = 0; best = Math.max(best, cur);
+  }
+  const pesiAnno = Object.entries(S.pesi).filter(([d]) => d.startsWith(String(anno))).sort();
+  const pesoFine = pesiAnno.length ? (mediaPeso(pesiAnno[pesiAnno.length - 1][0]) || {}).media : null;
+  const pesoInizio = P.profilo && P.profilo.annoPesoIniziale === anno ? P.profilo.pesoIniziale : pesiAnno.length ? pesiAnno[0][1] : null;
+  return { anno, n: all.length, ore: Math.round(sec / 360) / 10, volume: Math.round(volume), serie, ripetizioni, top, crescita, perMese, mesi, meseTop, sera, best,
+    pesoInizio, pesoFine, creatina: Object.keys(S.creatina).filter((d) => d.startsWith(String(anno))).length,
+    giorniDieta: Object.keys(S.pasti).filter((d) => d.startsWith(String(anno)) && S.pasti[d].length).length };
+}
+function apriWrapped(anno) {
+  const w = statWrapped(anno);
+  const it = (n) => String(n).replace(".", ",");
+  const tonn = it(Math.round(w.volume / 100) / 10), auto = Math.round(w.volume / 1300);
+  const slides = [];
+  slides.push(`<div class="sl s1"><small>Wrapped</small><h1>Il tuo ${anno}<br>in palestra</h1><p>Tocca per andare avanti</p></div>`);
+  if (!w.n) slides.push(`<div class="sl s2"><h2>Nessun allenamento registrato nel ${anno}.</h2><p>Importa lo storico Lyfta da Altro, oppure torna a fine anno.</p></div>`);
+  else {
+    slides.push(`<div class="sl s2"><p>Quest'anno ti sei allenato</p><div class="big">${w.n}</div><p>volte, per un totale di <b>${it(w.ore)} ore</b>.</p></div>`);
+    slides.push(`<div class="sl s3"><p>Hai spostato</p><div class="big">${tonn}<span>t</span></div><p>Come sollevare <b>${auto} automobili</b>.<br>${w.serie} serie, ${w.ripetizioni} ripetizioni.</p></div>`);
+    if (w.top.length) slides.push(`<div class="sl s4"><p>I tuoi esercizi preferiti</p><ol>${w.top.map((e, i) => `<li><span>${i + 1}</span>${esc(e.nome)}<em>${e.serie} serie</em></li>`).join("")}</ol></div>`);
+    if (w.crescita.length) { const c = w.crescita[0]; slides.push(`<div class="sl s5"><p>Dove sei cresciuto di più</p><h2>${esc(c.nome)}</h2><div class="big">+${c.pct}<span>%</span></div><p>da ${it(c.primo)} a ${it(c.max)} kg</p>${w.crescita.slice(1, 4).map((e) => `<div class="mini">${esc(e.nome)} <b>+${e.pct}%</b></div>`).join("")}</div>`); }
+    const maxM = Math.max(...w.perMese, 1);
+    slides.push(`<div class="sl s6"><p>Il tuo mese migliore</p><h2>${["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"][w.meseTop]}</h2><div class="months">${w.perMese.map((v, i) => `<div class="m ${i === w.meseTop ? "on" : ""}"><i style="height:${(v / maxM) * 100}%"></i><span>${w.mesi[i][0]}</span></div>`).join("")}</div><p>${w.perMese[w.meseTop]} allenamenti in un mese.</p></div>`);
+    if (w.sera) slides.push(`<div class="sl s7"><p>Sei un animale notturno</p><div class="big">${Math.round((w.sera / w.n) * 100)}<span>%</span></div><p>dei tuoi allenamenti è dopo le 17.</p></div>`);
+    if (w.best) slides.push(`<div class="sl s8"><p>La tua streak più lunga</p><div class="big">🔥 ${w.best}</div><p>settimane di fila con ${P.sedutePerSettimana} sedute.</p></div>`);
+  }
+  if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(`<div class="sl s9"><p>Sulla bilancia</p><div class="big">${d > 0 ? "+" : ""}${it(d)}<span>kg</span></div><p>da ${it(w.pesoInizio)} a ${it(r1(w.pesoFine))} kg.</p></div>`); }
+  slides.push(`<div class="sl s10"><small>Wrapped ${anno}</small><h2>Il riepilogo</h2><div class="grid">
+    <div><b>${w.n}</b><span>allenamenti</span></div><div><b>${it(w.ore)}</b><span>ore</span></div>
+    <div><b>${tonn} t</b><span>sollevate</span></div><div><b>🔥 ${w.best}</b><span>streak record</span></div>
+    ${w.top[0] ? `<div class="wide"><b>${esc(w.top[0].nome)}</b><span>esercizio preferito</span></div>` : ""}
+    ${w.pesoInizio && w.pesoFine ? `<div><b>${it(r1(w.pesoFine - w.pesoInizio))} kg</b><span>peso</span></div>` : ""}
+    ${w.creatina ? `<div><b>${w.creatina}</b><span>giorni di creatina</span></div>` : ""}
+  </div><p class="fine">Tocca per chiudere</p></div>`);
+  const el = document.createElement("div");
+  el.id = "wrapped";
+  el.innerHTML = `<div class="bars">${slides.map(() => "<i><b></b></i>").join("")}</div><button class="close" aria-label="Chiudi">✕</button>${slides.join("")}`;
+  document.body.appendChild(el);
+  let i = 0, timer = null;
+  const vai = (n) => {
+    if (n >= slides.length) return chiudi(); i = Math.max(0, n);
+    el.querySelectorAll(".sl").forEach((s, k) => s.classList.toggle("on", k === i));
+    el.querySelectorAll(".bars i").forEach((b, k) => (b.className = k < i ? "done" : k === i ? "now" : ""));
+    clearTimeout(timer); timer = setTimeout(() => vai(i + 1), 7000);
+  };
+  const chiudi = () => { clearTimeout(timer); el.remove(); };
+  el.onclick = (e) => { if (e.target.closest(".close")) return chiudi(); vai(e.clientX < window.innerWidth / 3 ? i - 1 : i + 1); };
+  vai(0);
+}
+
 const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.2.0";
+const VERSIONE = "1.3.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
