@@ -516,7 +516,9 @@ function spiegaErrore(e) {
 }
 
 // ---------- viste ----------
-let tab = "oggi", dataDieta = oggi(), esercizioStorico = null;
+// Fino alle 4 di notte i pasti si segnano sul giorno prima (spuntino dopo mezzanotte).
+const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : oggi());
+let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
 const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro" };
 function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
@@ -1304,7 +1306,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.17.0";
+const VERSIONE = "1.17.1";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
