@@ -18,6 +18,7 @@ function dstr(d) { const z = (n) => String(n).padStart(2, "0"); return `${d.getF
 function parseD(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
 function addDays(s, n) { const d = parseD(s); d.setDate(d.getDate() + n); return dstr(d); }
 const oggi = () => dstr(new Date());
+const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 function bella(s) { const d = parseD(s); return `${GIORNI[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`; }
 function inizioSettimana(s) { const d = parseD(s); const g = (d.getDay() + 6) % 7; d.setDate(d.getDate() - g); return dstr(d); }
@@ -138,9 +139,10 @@ function controllaAdattamento() {
 }
 
 // ---------- timer di recupero ----------
-let timerFine = 0, timerId = null;
-function avviaTimer(sec) {
-  timerFine = Date.now() + sec * 1000;
+let timerFine = 0, timerId = null, timerDurata = 1;
+function avviaTimer(sec, cosa = "") {
+  timerFine = Date.now() + sec * 1000; timerDurata = sec;
+  $("#timer-what").textContent = cosa;
   $("#timer-label").textContent = "Recupero";
   $("#timer").hidden = false;
   clearInterval(timerId);
@@ -150,6 +152,7 @@ function avviaTimer(sec) {
 function tickTimer() {
   const resto = Math.max(0, Math.round((timerFine - Date.now()) / 1000));
   $("#timer-time").textContent = `${Math.floor(resto / 60)}:${String(resto % 60).padStart(2, "0")}`;
+  $("#timer-ring").style.setProperty("--p", Math.min(100, (resto / timerDurata) * 100));
   if (resto <= 0) {
     clearInterval(timerId);
     $("#timer-label").textContent = "Vai!";
@@ -169,7 +172,7 @@ function bip() {
     });
   } catch (e) { /* audio non disponibile */ }
 }
-$("#timer-plus").onclick = () => { timerFine += 30000; tickTimer(); };
+$("#timer-plus").onclick = () => { timerFine += 30000; timerDurata += 30; tickTimer(); };
 $("#timer-stop").onclick = () => { clearInterval(timerId); $("#timer").hidden = true; };
 
 let wakeLock = null;
@@ -232,11 +235,18 @@ const TITOLI = { oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi:
 function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
 
-function barra(nome, val, obj, unita) {
+function barra(nome, val, obj, unita, cls = "") {
   const pct = obj ? Math.min(100, (val / obj) * 100) : 0;
-  const over = val > obj * 1.05 ? "over" : "";
-  return `<div class="bar ${over}"><div class="bar-top"><span>${nome}</span><span>${r0(val)} / ${r0(obj)} ${unita}</span></div><div class="bar-bg"><div class="bar-fg" style="width:${pct}%"></div></div></div>`;
+  const over = val > obj * 1.05;
+  const resto = r0(obj - val);
+  return `<div class="macro ${cls} ${over ? "over" : ""}"><div class="m-top"><span class="m-name">${nome}</span><span class="m-val"><b>${r0(val)}</b><small>/${r0(obj)}${unita}</small></span></div><div class="m-bar"><i style="width:${pct}%"></i></div><div class="m-left">${resto >= 0 ? `mancano ${resto}${unita}` : `${-resto}${unita} oltre`}</div></div>`;
 }
+function anello(tot, ob) {
+  const resto = r0(ob.kcal - tot.kcal), pct = Math.min(100, (tot.kcal / ob.kcal) * 100);
+  return `<div class="hero"><div class="ring ${resto < 0 ? "over" : ""}" style="--p:${pct}"><div class="ring-in"><b>${Math.abs(resto)}</b><small>${resto >= 0 ? "kcal rimaste" : "kcal oltre"}</small></div></div>
+    <div class="hero-side"><button class="pill" id="tipo">${ob.attivo ? "Giorno attivo" : "Giorno di riposo"}</button><div class="kcal-line"><b>${r0(tot.kcal)}</b> / ${ob.kcal} kcal</div></div></div>`;
+}
+const MACRO = (tot, ob) => barra("Proteine", tot.p, ob.p, "g", "p") + barra("Carboidrati", tot.c, ob.c, "g", "c") + barra("Grassi", tot.f, ob.f, "g", "f");
 
 function vOggi() {
   const t = oggi(), ob = obiettiviGiorno(t), tot = totaliGiorno(t);
@@ -244,41 +254,35 @@ function vOggi() {
   const nuovoAdatt = adatt && adatt.data === t ? adatt : null;
   const ps = prossimaSeduta(), fatte = sedutaSettimana();
   const fattoOggi = S.allenamenti.some((a) => a.data === t);
-  const m7 = mediaPeso(t);
+  const m7 = mediaPeso(t), m7prima = mediaPeso(addDays(t, -7));
+  const diff = m7 && m7prima ? r1(m7.media - m7prima.media) : null;
+  const pallini = Array.from({ length: P.sedutePerSettimana }, (_, i) => `<i class="${i < fatte ? "on" : ""}"></i>`).join("");
+  const esercizi = P.sedute[ps].esercizi;
   return `
-  <section class="card">
-    <div class="row between"><h2>${bella(t)}</h2>
-      <button class="chip ${ob.attivo ? "on" : ""}" id="tipo">${ob.attivo ? "Giorno attivo" : "Giorno di riposo"}</button></div>
-    ${nuovoAdatt ? `<p class="note">Obiettivo aggiornato: da ${nuovoAdatt.da} a ${nuovoAdatt.a} kcal (stai cambiando di ${nuovoAdatt.kgSett} kg a settimana).</p>` : ""}
-    ${barra("Calorie", tot.kcal, ob.kcal, "kcal")}
-    ${barra("Proteine", tot.p, ob.p, "g")}
-    ${barra("Carboidrati", tot.c, ob.c, "g")}
-    ${barra("Grassi", tot.f, ob.f, "g")}
-    <button class="btn" data-go="dieta">Aggiungi un pasto</button>
-  </section>
-  <section class="card">
-    <div class="row between">
-      <label class="check"><input type="checkbox" id="creatina" ${S.creatina[t] ? "checked" : ""}> Creatina 5 g</label>
+  ${nuovoAdatt ? `<p class="note">Obiettivo aggiornato: da ${nuovoAdatt.da} a ${nuovoAdatt.a} kcal (stai cambiando di ${nuovoAdatt.kgSett} kg a settimana).</p>` : ""}
+  <section class="card">${anello(tot, ob)}</section>
+  <section class="card">${MACRO(tot, ob)}<button class="btn" data-go="dieta">+ Aggiungi pasto</button></section>
+  <section class="card quick">
+    <button class="q-item q-crea ${S.creatina[t] ? "done" : ""}" id="creatina"><span class="q-ico">${S.creatina[t] ? "✓" : ""}</span><span><b>Creatina 5 g</b><small>${S.creatina[t] ? "presa oggi" : "tocca quando la prendi"}</small></span></button>
+    <div class="q-item q-peso">
+      <label class="q-weight"><input id="peso" inputmode="decimal" value="${S.pesi[t] != null ? String(S.pesi[t]).replace(".", ",") : ""}" placeholder="—"><small>kg stamattina</small></label>
+      <div class="q-avg">${m7 ? `media 7g <b>${String(r1(m7.media)).replace(".", ",")}</b>` : ""}${diff !== null && diff !== 0 ? `<span class="${diff < 0 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${String(Math.abs(diff)).replace(".", ",")}</span>` : ""}</div>
     </div>
-    <div class="row">
-      <label class="grow">Peso di stamattina (kg)<input id="peso" inputmode="decimal" value="${S.pesi[t] ?? ""}" placeholder="85,0"></label>
-      <button class="btn small" id="salvaPeso">Salva</button>
-    </div>
-    ${m7 ? `<p class="muted">Media 7 giorni: ${r1(m7.media)} kg (${m7.n} pesate)</p>` : ""}
   </section>
-  <section class="card">
-    <h2>Palestra</h2>
-    <p>Sedute questa settimana: <strong>${fatte} / ${P.sedutePerSettimana}</strong></p>
-    ${S.attivo ? `<p>Hai un allenamento in corso (${P.sedute[S.attivo.seduta].nome}).</p><button class="btn" data-go="allena">Riprendi</button>`
-      : fattoOggi ? `<p class="muted">Oggi ti sei già allenato. Prossima: ${P.sedute[ps].nome}.</p>`
-      : `<p>Prossima: <strong>${P.sedute[ps].nome}</strong></p>${avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}<button class="btn" data-go="allena">Vai all'allenamento</button>`}
+  <section class="card next">
+    <div class="next-head"><div><div class="eyebrow">${S.attivo ? "In corso" : fattoOggi ? "Fatto oggi · prossima" : "Prossima seduta"}</div><h2>${P.sedute[S.attivo ? S.attivo.seduta : ps].nome}</h2></div><div class="week">${pallini}<small>${fatte}/${P.sedutePerSettimana} settimana</small></div></div>
+    ${!S.attivo && avvisoGambe(ps) ? `<p class="note">${avvisoGambe(ps)}</p>` : ""}
+    ${S.attivo ? "" : `<ul class="exlist">${esercizi.slice(0, 3).map((e) => { const sg = suggerimento(e); return `<li>${esc(e.nome)} <span>${e.serie}×${e.repMin}-${e.repMax}${sg.w ? ` · ${sg.w} kg` : ""}</span></li>`; }).join("")}${esercizi.length > 3 ? `<li class="more">+${esercizi.length - 3} esercizi</li>` : ""}</ul>`}
+    <button class="btn primary" data-go="allena">${S.attivo ? "Riprendi allenamento" : fattoOggi ? "Vedi allenamento" : "Inizia allenamento"}</button>
   </section>`;
 }
 function bindOggi() {
   const t = oggi();
   $("#tipo").onclick = () => { S.tipoGiorno[t] = giornoAttivo(t) ? "riposo" : "attivo"; save(); render(); };
-  $("#creatina").onchange = (e) => { if (e.target.checked) S.creatina[t] = true; else delete S.creatina[t]; save(); };
-  $("#salvaPeso").onclick = () => { const v = num($("#peso").value); if (v) { S.pesi[t] = v; } else delete S.pesi[t]; save(); render(); };
+  $("#creatina").onclick = () => { if (S.creatina[t]) delete S.creatina[t]; else S.creatina[t] = true; save(); render(); };
+  const salvaPeso = () => { const v = num($("#peso").value); if (v) S.pesi[t] = v; else delete S.pesi[t]; save(); render(); };
+  $("#peso").onchange = salvaPeso;
+  $("#peso").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
 }
 
 function vAllena() {
@@ -300,37 +304,42 @@ function vAllena() {
 }
 function vAllenaAttivo() {
   const a = S.attivo, sed = P.sedute[a.seduta];
+  const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
+  const corrente = sed.esercizi.find((e) => (a.esercizi[e.id] || []).length < e.serie);
   return `
-  <section class="card"><div class="row between"><h2>${sed.nome}</h2><span class="muted">${bella(a.data)}</span></div></section>
+  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${sed.nome}</h2></div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
   ${sed.esercizi.map((e) => {
     const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
     const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
-    let righe = "";
     const totale = Math.max(e.serie + ((a.extra || {})[e.id] || 0), fatte.length);
+    const sale = s.u && s.w > Math.max(...s.u.serie.map((x) => x.w || 0));
+    const fatto = fatte.length >= e.serie;
+    const tag = fatto ? `<span class="tag ok">fatto</span>` : sale ? `<span class="tag up">+${String(e.step).replace(".", ",")} kg</span>` : s.w ? `<span class="tag">${s.w} kg</span>` : "";
+    let righe = "";
     for (let i = 0; i < totale; i++) {
       const f = fatte[i];
       righe += f
-        ? `<div class="set done"><span>${i + 1}</span><span>${f.w} kg × ${f.r}</span><button class="link" data-undo="${e.id}:${i}">annulla</button></div>`
+        ? `<div class="set done"><span class="n">${i + 1}</span><span class="w">${f.w} kg</span><span class="r">× ${f.r}</span><button class="ok" data-undo="${e.id}:${i}" title="annulla">✓</button></div>`
         : i === fatte.length
-          ? `<div class="set"><span>${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${e.repMin}-${e.repMax}"><button class="btn small" data-set="${e.id}">✓</button></div>`
-          : `<div class="set todo"><span>${i + 1}</span><span class="muted">—</span></div>`;
+          ? `<div class="set cur"><span class="n">${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${e.repMin}-${e.repMax}"><button class="go" data-set="${e.id}">✓</button></div>`
+          : `<div class="set todo"><span class="n">${i + 1}</span><span class="w">${fatte.length ? fatte[fatte.length - 1].w : s.w ?? "—"} kg</span><span class="r">${e.repMin}-${e.repMax}</span><span></span></div>`;
     }
-    return `<section class="card ex ${fatte.length >= e.serie ? "complete" : ""}">
-      <h3>${esc(e.nome)}</h3>
-      <p class="muted">${e.serie} × ${e.repMin}-${e.repMax} · recupero ${e.rest}s${ultima ? ` · ultima volta: ${ultima}` : ""}</p>
-      <p class="hint">${esc(s.motivo)}</p>
-      ${righe}
+    return `<section class="card ex ${fatto ? "complete" : ""} ${e === corrente ? "active" : ""}">
+      <div class="ex-head"><h3>${esc(e.nome)}</h3>${tag}</div>
+      ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
+      <div class="meta">${e.serie} × ${e.repMin}-${e.repMax} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
+      <div class="sets">${righe}</div>
       ${fatte.length >= totale ? `<button class="link" data-extra="${e.id}">+ serie extra</button>` : ""}
     </section>`;
   }).join("")}
   <section class="card">
-    <button class="btn" id="fine">Termina e salva</button>
-    <button class="btn ghost danger" id="annullaAll">Annulla allenamento</button>
+    <button class="btn primary" id="fine">Termina e salva</button>
+    <button class="btn danger" id="annullaAll">Annulla allenamento</button>
   </section>`;
 }
 function bindAllena() {
   document.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => {
-    S.attivo = { id: uid(), data: oggi(), seduta: b.dataset.start, esercizi: {}, extra: {} };
+    S.attivo = { id: uid(), data: oggi(), seduta: b.dataset.start, esercizi: {}, extra: {}, inizio: Date.now() };
     save(); tieniAcceso(true); render();
   }));
   document.querySelectorAll("[data-del-all]").forEach((b) => (b.onclick = () => {
@@ -344,10 +353,10 @@ function bindAllena() {
     const w = num($(`#w-${id}`).value) ?? 0, r = num($(`#r-${id}`).value);
     if (!r) { $(`#r-${id}`).focus(); return; }
     (a.esercizi[id] = a.esercizi[id] || []).push({ w, r });
-    save(); avviaTimer(ex.rest); render();
+    save(); avviaTimer(ex.rest, `Serie ${a.esercizi[id].length + 1} · ${ex.nome.split(" (")[0]}`); render();
   }));
   document.querySelectorAll("[data-undo]").forEach((b) => (b.onclick = () => {
-    const [id, i] = b.dataset.undo.split(":"); a.esercizi[id].splice(+i, 1); save(); render();
+    const [id, i] = b.dataset.undo.split(":"); if (!confirm("Annullare questa serie?")) return; a.esercizi[id].splice(+i, 1); save(); render();
   }));
   document.querySelectorAll("[data-extra]").forEach((b) => (b.onclick = () => {
     a.extra = a.extra || {}; a.extra[b.dataset.extra] = (a.extra[b.dataset.extra] || 0) + 1; save(false); render();
@@ -367,11 +376,8 @@ function vDieta() {
   return `
   <section class="card">
     <div class="row between"><button class="btn small ghost" id="prima">‹</button><h2>${d === oggi() ? "Oggi" : bella(d)}</h2><button class="btn small ghost" id="dopo" ${d >= oggi() ? "disabled" : ""}>›</button></div>
-    <p class="muted center">${ob.attivo ? "Giorno attivo" : "Giorno di riposo"} · obiettivo ${ob.kcal} kcal</p>
-    ${barra("Calorie", tot.kcal, ob.kcal, "kcal")}
-    ${barra("Proteine", tot.p, ob.p, "g")}
-    ${barra("Carboidrati", tot.c, ob.c, "g")}
-    ${barra("Grassi", tot.f, ob.f, "g")}
+    ${anello(tot, ob).replace('id="tipo"', 'id="tipoD"')}
+    ${MACRO(tot, ob)}
     <p class="muted center">Mancano ${r0(Math.max(0, ob.kcal - tot.kcal))} kcal e ${r0(Math.max(0, ob.p - tot.p))} g di proteine</p>
   </section>
   <section class="card">
@@ -400,6 +406,7 @@ function vDieta() {
 function pastoProbabile() { const h = new Date().getHours(); return h < 11 ? "Colazione" : h < 16 ? "Pranzo" : h < 18 ? "Spuntino" : "Cena"; }
 function bindDieta() {
   const d = dataDieta;
+  $("#tipoD").onclick = () => { S.tipoGiorno[d] = giornoAttivo(d) ? "riposo" : "attivo"; save(); render(); };
   $("#prima").onclick = () => { dataDieta = addDays(d, -1); render(); };
   $("#dopo").onclick = () => { dataDieta = addDays(d, 1); render(); };
   const anteprima = () => {
@@ -565,9 +572,10 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.0.1";
+const VERSIONE = "1.1.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
+  const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const [v, b] = VISTE[tab];
   $("#view").innerHTML = v();

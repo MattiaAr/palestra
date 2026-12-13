@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="theme-color" content="#0f1317">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Palestra</title>
@@ -14,22 +14,22 @@
 </head>
 <body>
   <header id="top">
-    <h1 id="title">Oggi</h1>
+    <div><div class="eyebrow" id="eyebrow"></div><h1 id="title">Oggi</h1></div>
     <span id="sync" title="Stato backup"></span>
   </header>
   <main id="view"></main>
   <div id="timer" hidden>
-    <span id="timer-label">Recupero</span>
-    <strong id="timer-time">0:00</strong>
+    <div class="t-ring" id="timer-ring"><strong id="timer-time">0:00</strong></div>
+    <div class="t-txt"><small id="timer-label">Recupero</small><b id="timer-what"></b></div>
     <button id="timer-plus">+30s</button>
     <button id="timer-stop">Stop</button>
   </div>
   <nav id="tabs">
-    <button data-tab="oggi">Oggi</button>
-    <button data-tab="allena">Allenamento</button>
-    <button data-tab="dieta">Dieta</button>
-    <button data-tab="progressi">Progressi</button>
-    <button data-tab="impostazioni">Altro</button>
+    <button data-tab="oggi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Oggi</span></button>
+    <button data-tab="allena"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h2V7h2v10H5v-3H3zM17 7h2v3h2v4h-2v3h-2zM7 11h10v2H7z"/></svg><span>Allena</span></button>
+    <button data-tab="dieta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8a2 2 0 002 2v8h2v-8a2 2 0 002-2V3h-1.5v6h-1V3h-1v6h-1V3zM16 3c2 0 3 2 3 6s-1 5-2 5v7h-2V3z"/></svg><span>Dieta</span></button>
+    <button data-tab="progressi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h3v10zm6 0V4h3v16zm6 0v-7h3v7z"/></svg><span>Progressi</span></button>
+    <button data-tab="impostazioni"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg><span>Altro</span></button>
   </nav>
   <script src="plan.js"></script>
   <script src="app.js"></script>

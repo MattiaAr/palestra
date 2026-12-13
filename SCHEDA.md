@@ -1,4 +1,4 @@
-# Scheda A/B · 3 giorni · ~60 minuti
+# Scheda A/B sui macchinari · 3 giorni · ~60 minuti
 
 Si alternano A e B: settimana 1 A-B-A, settimana 2 B-A-B. Giorni liberi tra lunedì, mercoledì, venerdì, sabato e domenica. Martedì e giovedì judo.
 
@@ -7,26 +7,28 @@ Si alternano A e B: settimana 1 A-B-A, settimana 2 B-A-B. Giorni liberi tra lune
 **Riscaldamento:** 5 minuti di cardio leggero, poi 2-3 serie di avvicinamento sul primo esercizio.
 
 ## Seduta A
-| Esercizio | Serie × rip | Recupero |
+| Esercizio (nome Lyfta) | Serie × rip | Recupero |
 |---|---|---|
-| Squat con bilanciere | 4 × 6-8 | 2'30" |
-| Panca piana con bilanciere | 4 × 6-8 | 2'30" |
-| Rematore con bilanciere | 3 × 8-10 | 2' |
-| Lento avanti con manubri, seduto | 3 × 8-12 | 1'30" |
-| Leg curl | 3 × 10-15 | 1'15" |
-| Plank | 3 × 30-60 s | 1' |
+| Sled 45° Leg Wide Press | 4 × 8-10 | 2'30" |
+| Lever Chest Press | 4 × 6-10 | 2' |
+| Low Seated Row | 3 × 8-12 | 2' |
+| Lever Seated Shoulder Press | 3 × 8-12 | 1'30" |
+| Lever Seated Leg Curl | 3 × 10-15 | 1'15" |
+| Hammer Curl | 3 × 10-12 | 1' |
+| One arm Wrist Curl | 3 × 12-20 | 45" |
 
 ## Seduta B
-| Esercizio | Serie × rip | Recupero |
+| Esercizio (nome Lyfta) | Serie × rip | Recupero |
 |---|---|---|
-| Stacco rumeno con bilanciere | 3 × 6-8 | 2'30" |
-| Panca inclinata con manubri | 3 × 8-12 | 2' |
-| Lat machine presa prona | 3 × 8-12 | 2' |
-| Pressa 45° o affondi bulgari | 3 × 10-12 | 2' |
-| Alzate laterali con manubri | 3 × 12-15 | 1' |
-| Curl manubri + push-down ai cavi (superserie) | 2 × 10-15 | 1'15" |
+| Lever Seated Leg Press | 4 × 10-12 | 2' |
+| Lever Leg Extension | 3 × 10-15 | 1'15" |
+| Pectoral Machine | 3 × 10-12 | 1'30" |
+| Pulley | 3 × 8-12 | 2' |
+| Lateral Raise | 3 × 12-15 | 1' |
+| Triceps Pushdown | 3 × 10-15 | 1' |
+| One arm Revers Wrist Curl | 3 × 12-20 | 45" |
 
-**Perché così con il judo:** niente stacco da terra pesante e poco lavoro di presa, perché il judo la stanca già molto. Le trazioni sono sostituite dalla lat machine, che si gestisce meglio a carichi crescenti. Se ti alleni il venerdì, dopo il judo del giovedì, le gambe possono essere stanche: in quel caso resta sul carico della volta scorsa.
+**Perché così:** usa le macchine che conosci già, quindi i carichi delle tue sedute Lyfta valgono come punto di partenza. Ogni seduta ha gambe, spinta, tirata, spalle o braccia e un esercizio per gli avambracci, alternando flessori (A) ed estensori (B). Le gambe tornano due volte a settimana, perché da fine agosto non le allenavi più. Se ti alleni il venerdì, dopo il judo del giovedì, gambe e avambracci possono essere stanchi: in quel caso resta sul carico della volta scorsa.
 
 ## Dieta di partenza
 - Obiettivo medio **2.500 kcal**, che diventano circa 2.650 nei giorni di palestra o judo e circa 2.125 nei giorni di riposo.
