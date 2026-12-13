@@ -349,7 +349,7 @@ function statoDemo() {
   for (let d = inizio; d < t; d = addDays(d, 1)) {
     const g = parseD(d).getDay(), sett = Math.floor(n++ / 7);
     if ([1, 3, 5].includes(g) && !(sett === 4 && g === 5)) {
-      const k = turno++ % 2 ? "B" : "A", esercizi = {};
+      const k = P.ordine[turno++ % P.ordine.length], esercizi = {};
       for (const e of P.sedute[k].esercizi) {
         const base = e.gambe ? 60 : e.step >= 2.5 ? 25 : 10, w = r1(base + Math.floor(sett / 2) * (e.step || 1));
         esercizi[e.id] = Array.from({ length: e.serie }, (_, i) => ({ w, r: Math.max(e.repMin, e.repMax - i - Math.floor(rnd() * 2)) }));
@@ -1290,7 +1290,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.13.0";
+const VERSIONE = "1.14.0";
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
