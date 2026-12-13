@@ -588,7 +588,7 @@ function vAllenaAttivo() {
   const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
   const corrente = sed.esercizi.find((e) => (a.esercizi[e.id] || []).length < e.serie);
   return `
-  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${esc(sed.nome)}</h2></div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
+  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${esc(sed.nome)}</h2>${a.inizio ? `<div class="trascorso">⏱ <b id="trascorso">${trascorso(a.inizio)}</b></div>` : ""}</div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
   ${sed.esercizi.map((e) => {
     const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
     const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
@@ -1290,7 +1290,13 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.14.0";
+const VERSIONE = "1.15.0";
+// Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
+function trascorso(inizio) {
+  const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+}
+setInterval(() => { const el = document.getElementById("trascorso"); if (el && S.attivo && S.attivo.inizio) el.textContent = trascorso(S.attivo.inizio); }, 1000);
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
