@@ -39,7 +39,7 @@ window.PIANO = {
         { id: "leg-press", nome: "Lever Seated Leg Press (pressa orizzontale)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105, gambe: true },
         { id: "leg-curl", nome: "Lever Seated Leg Curl (femorali)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
         { id: "leg-ext", nome: "Lever Leg Extension (quadricipiti)", serie: 2, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
-        { id: "ly-lever-seated-calf-press", nome: "Lever Seated Calf Press (polpacci)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 45, gambe: true },
+        { id: "ly-lever-seated-calf-press", nome: "Rotary Calf Technogym (polpacci, in Lyfta Lever Seated Calf Press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 45, gambe: true },
         { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 }
       ]
     }
