@@ -39,6 +39,7 @@ function nuovoStato() {
     pesi: {},         // data -> kg
     misure: [],       // [{data, vita, braccio}]
     creatina: {},     // data -> true
+    sonno: [],        // [{id, inizio, fine}] in millisecondi
     tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
     giorniOff: Object.fromEntries(P.giorniJudo.map((g) => [g, "Judo"])), // giorno settimana -> etichetta
     giustifiche: {},  // data -> tipo
@@ -78,6 +79,7 @@ function pulisciStato(d) {
   for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "pasti"]) for (const d2 of Object.keys(out[k])) if (!isData(d2)) delete out[k][d2];
   for (const d2 of Object.keys(out.pesi)) if (!Number.isFinite(+out.pesi[d2])) delete out.pesi[d2]; else out.pesi[d2] = +out.pesi[d2];
   for (const d2 of Object.keys(out.pasti)) out.pasti[d2] = Array.isArray(out.pasti[d2]) ? out.pasti[d2].filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(+x.g)) : [];
+  out.sonno = out.sonno.filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(x.inizio) && (x.fine == null || Number.isFinite(x.fine)));
   out.misure = out.misure.filter((m) => ogg(m) && isData(m.data));
   if (out.sedute != null && !ogg(out.sedute)) delete out.sedute;
   if (out.attivo != null && !ogg(out.attivo)) out.attivo = null;
@@ -467,6 +469,7 @@ function unisci(loc, rem) {
     return [...m.values()].filter((e) => !canc[pre + chiave(e)]);
   };
   out.allenamenti = perId(vec.allenamenti, nuo.allenamenti);
+  out.sonno = perId(vec.sonno, nuo.sonno).sort((p, q) => p.inizio - q.inizio);
   out.cibi = perId(vec.cibi, nuo.cibi, (e) => e.id, "cibo:");
   out.misure = perId(vec.misure, nuo.misure, (e) => e.data, "mis:").sort((p, q) => p.data.localeCompare(q.data));
   out.pasti = {};
@@ -536,6 +539,24 @@ function anello(tot, ob) {
 }
 const MACRO = (tot, ob) => barra("Proteine", tot.p, ob.p, "g", "p") + barra("Carboidrati", tot.c, ob.c, "g", "c") + barra("Grassi", tot.f, ob.f, "g", "f");
 
+// ---------- sonno ----------
+const oraHM = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+const durata = (ms) => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+function vSonno() {
+  const ult = S.sonno[S.sonno.length - 1], dorme = ult && !ult.fine;
+  const fatti = S.sonno.filter((x) => x.fine), ultima = fatti[fatti.length - 1];
+  return `<section class="card sonno">
+    <div class="row between"><h3>Sonno</h3>${ultima ? `<small class="muted">ultima notte: <b>${durata(ultima.fine - ultima.inizio)}</b> · ${oraHM(ultima.inizio)}–${oraHM(ultima.fine)}</small>` : ""}</div>
+    ${dorme ? `<p class="muted">A letto dalle ${oraHM(ult.inizio)}</p><button class="btn primary" id="wakeUp">☀️ Wake up</button>` : `<button class="btn" id="sleep">🌙 Sleep</button>`}
+    ${dorme ? `<button class="link" id="sonnoAnnulla">annulla</button>` : ""}
+  </section>`;
+}
+function bindSonno() {
+  const s = $("#sleep"), w = $("#wakeUp"), x = $("#sonnoAnnulla");
+  if (s) s.onclick = () => { S.sonno.push({ id: uid(), inizio: Date.now() }); save(); render(); };
+  if (w) w.onclick = () => { S.sonno[S.sonno.length - 1].fine = Date.now(); save(); render(); };
+  if (x) x.onclick = () => { const u = S.sonno.pop(); segnaCancellato(u.id); save(); render(); };
+}
 function vOggi() {
   const t = oggi(), ob = obiettiviGiorno(t), tot = totaliGiorno(t);
   const adatt = S.obiettivi.storia.length ? S.obiettivi.storia[S.obiettivi.storia.length - 1] : null;
@@ -557,6 +578,7 @@ function vOggi() {
       <div class="q-avg">${m7 ? `media 7g <b>${String(r1(m7.media)).replace(".", ",")}</b>` : ""}${diff !== null && diff !== 0 ? `<span class="${diff < 0 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${String(Math.abs(diff)).replace(".", ",")}</span>` : ""}</div>
     </div>
   </section>
+  ${vSonno()}
   ${isJudo(t) || (isJudo(addDays(t, -1)) && !S.judo[addDays(t, -1)]) ? (() => { const d = isJudo(t) ? t : addDays(t, -1), j = S.judo[d]; return `<section class="card judo-card"><div class="row between"><h3>${d === t ? "Judo stasera" : "Judo di ieri"}</h3>${j ? `<span class="tag ${j === "fatto" ? "ok" : ""}">${STATI_JUDO[j]}</span>` : ""}</div>
     <div class="chips">${Object.entries(STATI_JUDO).map(([k, v]) => `<button class="chip ${j === k ? "on" : ""}" data-judo="${k}" data-d="${d}">${v}</button>`).join("")}</div></section>`; })() : ""}
   <section class="card next">
@@ -570,6 +592,7 @@ function bindOggi() {
   const t = oggi();
   bindJudo();
   $("#tipo").onclick = () => { S.tipoGiorno[t] = giornoAttivo(t) ? "riposo" : "attivo"; save(); render(); };
+  bindSonno();
   $("#creatina").onclick = () => { if (S.creatina[t]) delete S.creatina[t]; else S.creatina[t] = true; save(); render(); };
   const salvaPeso = () => { const v = num($("#peso").value); if (v) S.pesi[t] = v; else delete S.pesi[t]; save(); render(); };
   $("#peso").onchange = salvaPeso;
@@ -1306,7 +1329,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
 };
-const VERSIONE = "1.17.1";
+const VERSIONE = "1.18.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
