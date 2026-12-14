@@ -90,6 +90,7 @@ window.PIANO = {
     { id: "pisello", nome: "Proteine di pisello neutre (1 scoop = 30 g)", kcal: 370, p: 80, c: 2, f: 6, porzione: 30 },
     { id: "latte-scremato", nome: "Latte scremato", kcal: 34, p: 3.4, c: 5, f: 0.1, porzione: 300 },
     { id: "shaker-latte", nome: "Shaker proteine + 300 ml latte scremato (1 shaker = 330 g)", kcal: 64.5, p: 10.4, c: 4.7, f: 0.6, porzione: 330 },
+    { id: "shaker-latte-250", nome: "Shaker proteine + 250 ml latte scremato + 50 ml acqua (1 shaker = 330 g)", kcal: 59.4, p: 9.8, c: 4.0, f: 0.6, porzione: 330 },
     { id: "shaker-acqua", nome: "Shaker proteine + acqua (1 shaker = 330 g)", kcal: 33.6, p: 7.3, c: 0.2, f: 0.5, porzione: 330 },
     // Ricetta: 1 kg farina 00, 500 ml latte scremato, 3 cucchiai olio, lievito, sale -> 23 tigelle da circa 60 g cotte.
     { id: "tigella", nome: "Tigella artigianale (1 tigella = 60 g)", kcal: 280, p: 9.2, c: 53.5, f: 2.9, porzione: 60 }
