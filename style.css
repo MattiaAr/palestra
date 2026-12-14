@@ -284,3 +284,14 @@ input[type=time] { color-scheme:dark; }
 
 .trascorso { margin-top:4px; font-size:15px; color:var(--muted, #9aa3ad); font-variant-numeric:tabular-nums; }
 .trascorso b { color:inherit; font-weight:700; font-size:18px; }
+
+/* sonno */
+.ring.sleep { background:conic-gradient(#8b7cf6 calc(var(--p)*1%), var(--track) 0); }
+.ring.sleep.full { background:conic-gradient(var(--acc) 100%, var(--track) 0); }
+.sbar { position:relative; display:grid; grid-template-columns:repeat(var(--n), 1fr); gap:3px; height:130px; margin-top:12px; padding-bottom:18px; }
+.sbar-ob { position:absolute; left:0; right:0; height:0; border-top:1px dashed var(--mut); opacity:.6; pointer-events:none; }
+.sbar-col { position:relative; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; }
+.sbar-col b { width:100%; max-width:26px; border-radius:5px 5px 2px 2px; background:var(--track); min-height:2px; }
+.sbar-col b.ok { background:var(--acc); } .sbar-col b.low { background:#8b7cf6; }
+.sbar-col small { position:absolute; bottom:-18px; font-size:10px; color:var(--mut); }
+.ob-sonno { gap:6px; font-size:13px; color:var(--mut); align-items:center; } .ob-sonno input { width:52px; padding:6px; text-align:center; }

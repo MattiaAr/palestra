@@ -374,6 +374,7 @@ function statoDemo() {
     }
     if (g === 2 || g === 4) s.judo[d] = rnd() < 0.85 ? "fatto" : "malato";
     if (rnd() < 0.9) s.creatina[d] = true;
+    if (n > 30 && rnd() < 0.9) { const letto = parseD(d).getTime() - (0.5 + rnd() * 1.5) * 3600000; s.sonno.push({ id: "sd-" + d, inizio: letto, fine: letto + (6.2 + rnd() * 2.3) * 3600000 }); }
     s.pesi[d] = r1(91 - (n / 70) * 4 + (rnd() - 0.5) * 0.8);
     if (n % 14 === 1) s.misure.push({ data: d, vita: r1(96 - n / 14), braccio: r1(36 + n / 50) });
     if (n > 56) {
@@ -522,7 +523,7 @@ function spiegaErrore(e) {
 // Fino alle 4 di notte i pasti si segnano sul giorno prima (spuntino dopo mezzanotte).
 const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : oggi());
 let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
-const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro" };
+const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno" };
 function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
 
@@ -542,20 +543,101 @@ const MACRO = (tot, ob) => barra("Proteine", tot.p, ob.p, "g", "p") + barra("Car
 // ---------- sonno ----------
 const oraHM = (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const durata = (ms) => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+// Una notte appartiene al giorno in cui ti svegli. Più sonni nello stesso giorno (pisolini) si sommano.
+const oreSonno = (ms) => ms / 3600000;
+const fmtOre = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
+function sonnoPerGiorno() {
+  const m = {};
+  for (const x of S.sonno) if (x.fine) { const d = dstr(new Date(x.fine)); m[d] = (m[d] || 0) + (x.fine - x.inizio); }
+  return m;
+}
+const obSonno = () => S.obiettivoSonno || 8;
+// Card piccola in Oggi: solo i pulsanti, il resto è nel tab Sonno.
 function vSonno() {
   const ult = S.sonno[S.sonno.length - 1], dorme = ult && !ult.fine;
-  const fatti = S.sonno.filter((x) => x.fine), ultima = fatti[fatti.length - 1];
+  const notte = sonnoPerGiorno()[oggi()];
   return `<section class="card sonno">
-    <div class="row between"><h3>Sonno</h3>${ultima ? `<small class="muted">ultima notte: <b>${durata(ultima.fine - ultima.inizio)}</b> · ${oraHM(ultima.inizio)}–${oraHM(ultima.fine)}</small>` : ""}</div>
-    ${dorme ? `<p class="muted">A letto dalle ${oraHM(ult.inizio)}</p><button class="btn primary" id="wakeUp">☀️ Wake up</button>` : `<button class="btn" id="sleep">🌙 Sleep</button>`}
-    ${dorme ? `<button class="link" id="sonnoAnnulla">annulla</button>` : ""}
+    <div class="row between"><h3>Sonno</h3>${notte ? `<button class="link" data-go="sonno">stanotte <b>${fmtOre(oreSonno(notte))}</b> ›</button>` : `<button class="link" data-go="sonno">dettagli ›</button>`}</div>
+    ${bottoniSonno(ult, dorme)}
   </section>`;
+}
+function bottoniSonno(ult, dorme) {
+  return dorme
+    ? `<p class="muted">A letto dalle ${oraHM(ult.inizio)}</p><button class="btn primary" id="wakeUp">☀️ Wake up</button><button class="link" id="sonnoAnnulla">annulla</button>`
+    : `<button class="btn" id="sleep">🌙 Sleep</button>`;
 }
 function bindSonno() {
   const s = $("#sleep"), w = $("#wakeUp"), x = $("#sonnoAnnulla");
   if (s) s.onclick = () => { S.sonno.push({ id: uid(), inizio: Date.now() }); save(); render(); };
   if (w) w.onclick = () => { S.sonno[S.sonno.length - 1].fine = Date.now(); save(); render(); };
   if (x) x.onclick = () => { const u = S.sonno.pop(); segnaCancellato(u.id); save(); render(); };
+}
+let meseSonno = null; // "YYYY-MM" mostrato nel grafico del mese
+function barreSonno(giorni, perGiorno, ob, etichetta) {
+  const max = Math.max(ob + 2, ...giorni.map((d) => oreSonno(perGiorno[d] || 0)));
+  return `<div class="sbar" style="--n:${giorni.length}">
+    <i class="sbar-ob" style="bottom:calc(18px + (100% - 18px) * ${ob / max})"></i>
+    ${giorni.map((d) => { const h = oreSonno(perGiorno[d] || 0); return `<div class="sbar-col" title="${d}: ${h ? fmtOre(h) : "—"}"><b class="${h >= ob ? "ok" : h ? "low" : ""}" style="height:${(h / max) * 100}%"></b><small>${etichetta(d)}</small></div>`; }).join("")}
+  </div>`;
+}
+function vSonnoTab() {
+  const t = oggi(), pg = sonnoPerGiorno(), ob = obSonno();
+  const ult = S.sonno[S.sonno.length - 1], dorme = ult && !ult.fine;
+  const giorno = pg[t] ? t : pg[addDays(t, -1)] ? addDays(t, -1) : null, h = giorno ? oreSonno(pg[giorno]) : 0;
+  const pct = Math.min(100, (h / ob) * 100), manca = ob - h;
+  // settimana: lunedì-domenica corrente
+  const lun = inizioSettimana(t), sett = Array.from({ length: 7 }, (_, i) => addDays(lun, i));
+  const fatteS = sett.filter((d) => pg[d]), mediaS = fatteS.length ? fatteS.reduce((s, d) => s + oreSonno(pg[d]), 0) / fatteS.length : 0;
+  // mese
+  const mm = meseSonno || t.slice(0, 7), [y, m] = mm.split("-").map(Number), nGiorni = new Date(y, m, 0).getDate();
+  const mese = Array.from({ length: nGiorni }, (_, i) => `${mm}-${String(i + 1).padStart(2, "0")}`);
+  const fatteM = mese.filter((d) => pg[d]), mediaM = fatteM.length ? fatteM.reduce((s, d) => s + oreSonno(pg[d]), 0) / fatteM.length : 0;
+  const notti = S.sonno.filter((x) => x.fine).slice(-7).reverse();
+  return `
+  <section class="card"><div class="hero">
+    <div class="ring sleep ${giorno && h >= ob ? "full" : ""}" style="--p:${pct}"><div class="ring-in"><b>${giorno ? fmtOre(h) : "—"}</b><small>su ${ob} h</small></div></div>
+    <div class="hero-side">
+      <div class="kcal-line">${giorno ? (giorno === t ? "Stanotte" : "Ieri notte") : "Nessuna notte segnata"}</div>
+      ${giorno ? `<p class="muted">${manca > 0 ? `ti mancano ${fmtOre(manca)}` : `obiettivo raggiunto`}</p>` : ""}
+      ${bottoniSonno(ult, dorme)}
+    </div></div></section>
+  <section class="card">
+    <div class="row between"><h3>Questa settimana</h3><small class="muted">${fatteS.length ? `media <b>${fmtOre(mediaS)}</b>` : ""}</small></div>
+    ${barreSonno(sett, pg, ob, (d) => GIORNI[parseD(d).getDay()][0].toUpperCase())}
+  </section>
+  <section class="card">
+    <div class="row between"><button class="link" id="mesePrima">‹</button><h3>${MESI[m - 1][0].toUpperCase() + MESI[m - 1].slice(1)} ${y}</h3><button class="link" id="meseDopo" ${mm >= t.slice(0, 7) ? "disabled" : ""}>›</button></div>
+    <p class="muted">${fatteM.length ? `media <b>${fmtOre(mediaM)}</b> su ${fatteM.length} notti · ${fatteM.filter((d) => oreSonno(pg[d]) >= ob).length} sopra le ${ob} h` : "Nessuna notte segnata in questo mese."}</p>
+    ${barreSonno(mese, pg, ob, (d) => { const n = +d.slice(8); return n === 1 || n % 5 === 0 ? n : ""; })}
+  </section>
+  <section class="card">
+    <h3>Aggiungi a mano</h3>
+    <p class="muted">Se ti sei dimenticato, metti gli orari approssimativi. Il giorno è quello in cui ti sei svegliato.</p>
+    <div class="row"><label class="grow">Sveglia il<input type="date" id="sGiorno" value="${t}" max="${t}"></label></div>
+    <div class="row"><label class="grow">A letto alle<input type="time" id="sLetto" value="23:30"></label><label class="grow">Sveglia alle<input type="time" id="sSveglia" value="07:30"></label></div>
+    <button class="btn" id="sAggiungi">Aggiungi notte</button>
+  </section>
+  <section class="card">
+    <div class="row between"><h3>Ultime notti</h3><label class="row ob-sonno">Obiettivo <input id="sOb" inputmode="decimal" value="${String(ob).replace(".", ",")}"> h</label></div>
+    ${notti.length ? `<ul class="plain">${notti.map((x) => `<li class="row between"><span>${bella(dstr(new Date(x.fine)))}<br><small class="muted">${oraHM(x.inizio)}–${oraHM(x.fine)}${x.manuale ? " · a mano" : ""}</small></span><span><b>${fmtOre(oreSonno(x.fine - x.inizio))}</b> <button class="link" data-del-sonno="${x.id}">×</button></span></li>`).join("")}</ul>` : `<p class="muted">Ancora niente.</p>`}
+  </section>`;
+}
+function bindSonnoTab() {
+  bindSonno();
+  const t = oggi(), mm = meseSonno || t.slice(0, 7);
+  const sposta = (n) => { const [y, m] = mm.split("-").map(Number), d = new Date(y, m - 1 + n, 1); meseSonno = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; render(); };
+  $("#mesePrima").onclick = () => sposta(-1);
+  $("#meseDopo").onclick = () => sposta(1);
+  $("#sAggiungi").onclick = () => {
+    const g = $("#sGiorno").value, l = $("#sLetto").value, s = $("#sSveglia").value;
+    if (!isData(g) || !l || !s) { alert("Metti giorno e orari."); return; }
+    const fine = new Date(`${g}T${s}`).getTime();
+    let inizio = new Date(`${g}T${l}`).getTime(); if (inizio >= fine) inizio -= 86400000; // a letto la sera prima
+    if (fine > Date.now()) { alert("La sveglia è nel futuro."); return; }
+    S.sonno.push({ id: uid(), inizio, fine, manuale: true }); S.sonno.sort((p, q) => p.inizio - q.inizio); save(); render();
+  };
+  $("#sOb").onchange = (e) => { const v = num(e.target.value); if (v > 3 && v < 14) { S.obiettivoSonno = v; save(); render(); } };
+  document.querySelectorAll("[data-del-sonno]").forEach((b) => (b.onclick = () => { if (!confirm("Eliminare questa notte?")) return; S.sonno = S.sonno.filter((x) => x.id !== b.dataset.delSonno); segnaCancellato(b.dataset.delSonno); save(); render(); }));
 }
 function vOggi() {
   const t = oggi(), ob = obiettiviGiorno(t), tot = totaliGiorno(t);
@@ -1327,9 +1409,9 @@ function bindWrapped() {
 
 const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
-  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni]
+  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.18.0";
+const VERSIONE = "1.19.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
