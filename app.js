@@ -82,6 +82,7 @@ function pulisciStato(d) {
   out.sonno = out.sonno.filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(x.inizio) && (x.fine == null || Number.isFinite(x.fine)));
   out.misure = out.misure.filter((m) => ogg(m) && isData(m.data));
   if (out.sedute != null && !ogg(out.sedute)) delete out.sedute;
+  if (out.menu != null && !(ogg(out.menu) && Array.isArray(out.menu.giorni))) delete out.menu;
   if (out.attivo != null && !ogg(out.attivo)) out.attivo = null;
   if (!Number.isFinite(out.aggiornato)) out.aggiornato = 0;
   return out;
@@ -789,16 +790,45 @@ function pezzo(c) {
 }
 const plurale = (w, n) => n === 1 ? w : w.replace(/[aoe]$/, (x) => (x === "a" ? "e" : "i"));
 const nomeCorto = (c) => c.nome.replace(/\s*\(1 [^)]*\)/, "");
+// ---------- menù a rotazione (S.menu: {inizio, giorni:[{nome, pasti:{Pasto:[{cibo,g}]}}], extra:[{cibo,g}]}) ----------
+function giornoMenu(d) {
+  const m = S.menu; if (!m || !Array.isArray(m.giorni) || !m.giorni.length || !isData(m.inizio) || d < m.inizio) return null;
+  const diff = Math.round((parseD(d) - parseD(m.inizio)) / 86400000), i = diff % m.giorni.length;
+  return { n: i + 1, tot: m.giorni.length, g: m.giorni[i] };
+}
+function kcalVoci(v) { return v.reduce((t, x) => { const c = S.cibi.find((y) => y.id === x.cibo); return c ? [t[0] + c.kcal * x.g / 100, t[1] + c.p * x.g / 100] : t; }, [0, 0]); }
+function vMenu(d) {
+  const gm = giornoMenu(d); if (!gm) return "";
+  const ob = obiettiviGiorno(d), voci = S.pasti[d] || [];
+  const blocchi = PASTI.filter((p) => gm.g.pasti[p] && gm.g.pasti[p].length).map((p) => [p, gm.g.pasti[p], `${d}:${p}`]);
+  if (ob.attivo && S.menu.extra && S.menu.extra.length) blocchi.push(["Extra giorno attivo", S.menu.extra, `${d}:extra`]);
+  return `<section class="card menu">
+    <div class="eyebrow">Menù · giorno ${gm.n} di ${gm.tot}</div><h2>${esc(gm.g.nome)}</h2>
+    ${blocchi.map(([p, v, k]) => { const [kc, pr] = kcalVoci(v), fatto = voci.some((x) => x.menu === k);
+      return `<div class="menu-p"><div class="row between"><b>${esc(p)}</b><span class="muted">${r0(kc)} kcal · ${r0(pr)} P</span></div>
+        <p class="muted">${v.map((x) => { const c = S.cibi.find((y) => y.id === x.cibo); return c ? `${esc(nomeCorto(c))} ${x.g} g` : ""; }).filter(Boolean).join(" · ")}</p>
+        ${fatto ? `<span class="tag ok">segnato</span>` : `<button class="btn small" data-menu="${esc(k)}">Segna ${p === "Extra giorno attivo" ? "l'extra" : p.toLowerCase()}</button>`}</div>`; }).join("")}
+  </section>`;
+}
+function bindMenu(d) {
+  document.querySelectorAll("[data-menu]").forEach((b) => (b.onclick = () => {
+    const k = b.dataset.menu, gm = giornoMenu(d), p = k.split(":")[1];
+    const v = p === "extra" ? S.menu.extra : gm.g.pasti[p], pasto = p === "extra" ? "Spuntino" : p;
+    (S.pasti[d] = S.pasti[d] || []).push(...v.filter((x) => S.cibi.some((c) => c.id === x.cibo)).map((x) => ({ id: uid(), cibo: x.cibo, g: x.g, pasto, menu: k })));
+    save(); render();
+  }));
+}
 function vDieta() {
   const d = dataDieta, ob = obiettiviGiorno(d), tot = totaliGiorno(d), voci = S.pasti[d] || [];
   const cibi = [...S.cibi].sort((x, y) => x.nome.localeCompare(y.nome));
   return `
   <section class="card">
-    <div class="row between"><button class="btn small ghost" id="prima">‹</button><h2>${d === oggi() ? "Oggi" : bella(d)}</h2><button class="btn small ghost" id="dopo" ${d >= oggi() ? "disabled" : ""}>›</button></div>
+    <div class="row between"><button class="btn small ghost" id="prima">‹</button><h2>${d === oggi() ? "Oggi" : bella(d)}</h2><button class="btn small ghost" id="dopo" ${d >= addDays(oggi(), 14) ? "disabled" : ""}>›</button></div>
     ${anello(tot, ob).replace('id="tipo"', 'id="tipoD"')}
     ${MACRO(tot, ob)}
     <p class="muted center">Mancano ${r0(Math.max(0, ob.kcal - tot.kcal))} kcal e ${r0(Math.max(0, ob.p - tot.p))} g di proteine</p>
   </section>
+  ${vMenu(d)}
   <section class="card">
     <h2>Aggiungi</h2>
     <label>Pasto<select id="pasto">${PASTI.map((p) => `<option ${p === pastoProbabile() ? "selected" : ""}>${p}</option>`).join("")}</select></label>
@@ -833,6 +863,7 @@ function bindDieta() {
   $("#tipoD").onclick = () => { S.tipoGiorno[d] = giornoAttivo(d) ? "riposo" : "attivo"; save(); render(); };
   $("#prima").onclick = () => { dataDieta = addDays(d, -1); render(); };
   $("#dopo").onclick = () => { dataDieta = addDays(d, 1); render(); };
+  bindMenu(d);
   const grammi = () => { const q = num($("#grammi").value) || 0, c = S.cibi.find((x) => x.id === $("#cibo").value); return $("#unita").value === "pz" && c ? q * (pezzo(c) || { g: c.porzione }).g : q; };
   const preparaUnita = () => {
     const c = S.cibi.find((x) => x.id === $("#cibo").value); if (!c) return;
@@ -1411,7 +1442,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.19.1";
+const VERSIONE = "1.20.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

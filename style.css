@@ -295,3 +295,6 @@ input[type=time] { color-scheme:dark; }
 .sbar-col b.ok { background:var(--acc); } .sbar-col b.low { background:#8b7cf6; }
 .sbar-col small { position:absolute; bottom:-18px; font-size:10px; color:var(--mut); }
 .ob-sonno { gap:6px; font-size:13px; color:var(--mut); align-items:center; } .ob-sonno input { width:52px; padding:6px; text-align:center; }
+
+/* menù */
+.menu-p { border-top:1px solid var(--line); padding:10px 0 4px; } .menu-p p { margin:4px 0 8px; font-size:13px; } .menu h2 { margin-bottom:6px; }
