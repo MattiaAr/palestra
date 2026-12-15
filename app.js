@@ -564,14 +564,36 @@ function vSonno() {
 }
 function bottoniSonno(ult, dorme) {
   return dorme
-    ? `<p class="muted">A letto dalle ${oraHM(ult.inizio)}</p><button class="btn primary" id="wakeUp">☀️ Wake up</button><button class="link" id="sonnoAnnulla">annulla</button>`
-    : `<button class="btn" id="sleep">🌙 Sleep</button>`;
+    ? `<p class="muted">A letto dalle ${oraHM(ult.inizio)} <button class="link" data-mod-sonno="${ult.id}">modifica</button></p><button class="btn primary" id="wakeUp">☀️ Wake up</button><button class="link" id="sonnoAnnulla">annulla</button>`
+    : `${ult && ult.fine && Date.now() - ult.fine < 12 * 3600000 ? `<p class="muted">Sveglia alle ${oraHM(ult.fine)} <button class="link" data-mod-sonno="${ult.id}">modifica</button></p>` : ""}<button class="btn" id="sleep">🌙 Sleep</button>`;
+}
+const dtLocal = (ms) => { const d = new Date(ms); return `${dstr(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function modificaNotte(id) {
+  const x = S.sonno.find((y) => y.id === id); if (!x) return;
+  foglio(`<h2>Modifica notte</h2>
+    <label class="grow">A letto<input type="datetime-local" id="mnInizio" value="${dtLocal(x.inizio)}"></label>
+    <label class="grow">Sveglia<input type="datetime-local" id="mnFine" value="${x.fine ? dtLocal(x.fine) : ""}"></label>
+    <p class="muted" id="mnDur"></p>
+    <button class="btn primary" id="mnSalva">Salva</button>
+    <button class="btn danger" id="mnElimina">Elimina la notte</button>
+    <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
+    const leggi = () => [new Date($("#mnInizio", el).value).getTime(), $("#mnFine", el).value ? new Date($("#mnFine", el).value).getTime() : null];
+    const dur = () => { const [i, f] = leggi(); $("#mnDur", el).textContent = f && f > i ? `Durata: ${fmtOre(oreSonno(f - i))}` : f ? "La sveglia deve essere dopo l'ora a letto." : ""; };
+    $("#mnInizio", el).oninput = dur; $("#mnFine", el).oninput = dur; dur();
+    $("#mnSalva", el).onclick = () => {
+      const [i, f] = leggi();
+      if (!Number.isFinite(i) || (f != null && (!Number.isFinite(f) || f <= i))) { alert("Controlla gli orari."); return; }
+      x.inizio = i; if (f != null) x.fine = f; S.sonno.sort((p, q) => p.inizio - q.inizio); save(); chiudi(); render();
+    };
+    $("#mnElimina", el).onclick = () => { if (!confirm("Eliminare questa notte?")) return; S.sonno = S.sonno.filter((y) => y.id !== id); segnaCancellato(id); save(); chiudi(); render(); };
+  });
 }
 function bindSonno() {
   const s = $("#sleep"), w = $("#wakeUp"), x = $("#sonnoAnnulla");
   if (s) s.onclick = () => { S.sonno.push({ id: uid(), inizio: Date.now() }); save(); render(); };
   if (w) w.onclick = () => { S.sonno[S.sonno.length - 1].fine = Date.now(); save(); render(); };
   if (x) x.onclick = () => { const u = S.sonno.pop(); segnaCancellato(u.id); save(); render(); };
+  document.querySelectorAll("[data-mod-sonno]").forEach((b) => (b.onclick = () => modificaNotte(b.dataset.modSonno)));
 }
 let meseSonno = null; // "YYYY-MM" mostrato nel grafico del mese
 function barreSonno(giorni, perGiorno, ob, etichetta) {
@@ -620,7 +642,7 @@ function vSonnoTab() {
   </section>
   <section class="card">
     <div class="row between"><h3>Ultime notti</h3><label class="row ob-sonno">Obiettivo <input id="sOb" inputmode="decimal" value="${String(ob).replace(".", ",")}"> h</label></div>
-    ${notti.length ? `<ul class="plain">${notti.map((x) => `<li class="row between"><span>${bella(dstr(new Date(x.fine)))}<br><small class="muted">${oraHM(x.inizio)}–${oraHM(x.fine)}${x.manuale ? " · a mano" : ""}</small></span><span><b>${fmtOre(oreSonno(x.fine - x.inizio))}</b> <button class="link" data-del-sonno="${x.id}">×</button></span></li>`).join("")}</ul>` : `<p class="muted">Ancora niente.</p>`}
+    ${notti.length ? `<ul class="plain">${notti.map((x) => `<li class="row between"><span>${bella(dstr(new Date(x.fine)))}<br><small class="muted">${oraHM(x.inizio)}–${oraHM(x.fine)}${x.manuale ? " · a mano" : ""}</small></span><span><b>${fmtOre(oreSonno(x.fine - x.inizio))}</b> <button class="link" data-mod-sonno="${x.id}">modifica</button></span></li>`).join("")}</ul>` : `<p class="muted">Ancora niente.</p>`}
   </section>`;
 }
 function bindSonnoTab() {
@@ -638,7 +660,7 @@ function bindSonnoTab() {
     S.sonno.push({ id: uid(), inizio, fine, manuale: true }); S.sonno.sort((p, q) => p.inizio - q.inizio); save(); render();
   };
   $("#sOb").onchange = (e) => { const v = num(e.target.value); if (v > 3 && v < 14) { S.obiettivoSonno = v; save(); render(); } };
-  document.querySelectorAll("[data-del-sonno]").forEach((b) => (b.onclick = () => { if (!confirm("Eliminare questa notte?")) return; S.sonno = S.sonno.filter((x) => x.id !== b.dataset.delSonno); segnaCancellato(b.dataset.delSonno); save(); render(); }));
+  document.querySelectorAll("[data-mod-sonno]").forEach((b) => (b.onclick = () => modificaNotte(b.dataset.modSonno)));
 }
 function vOggi() {
   const t = oggi(), ob = obiettiviGiorno(t), tot = totaliGiorno(t);
@@ -836,6 +858,9 @@ function vDieta() {
     <button class="btn ghost" id="nuovoCibo2">+ Cibo nuovo (cerca online o codice a barre)</button>
     <div class="row"><label class="grow">Quantità<input id="grammi" inputmode="decimal"></label><label>&nbsp;<select id="unita"></select></label><button class="btn small" id="aggiungi">Aggiungi</button></div>
     <p class="muted" id="anteprima"></p>
+    <div class="shaker-box"><b>🥤 Shaker</b>
+      <div class="row"><label class="grow">Scoop<input id="shScoop" inputmode="decimal" value="${String(S.shaker?.scoop ?? 1).replace(".", ",")}"></label><label class="grow">Latte ml<input id="shLatte" inputmode="numeric" value="${S.shaker?.latte ?? 250}"></label><button class="btn small" id="shAdd">Aggiungi</button></div>
+      <p class="muted" id="shInfo"></p></div>
     <button class="btn ghost" id="copiaIeri">Copia i pasti del giorno prima</button>
   </section>
   ${PASTI.map((p) => {
@@ -881,6 +906,19 @@ function bindDieta() {
   $("#aggiungi").onclick = () => {
     const g = Math.round(grammi() * 10) / 10; if (!g) return;
     (S.pasti[d] = S.pasti[d] || []).push({ id: uid(), cibo: $("#cibo").value, g, pasto: $("#pasto").value });
+    save(); render();
+  };
+  const shVal = () => { const sc = num($("#shScoop").value) || 0, ml = num($("#shLatte").value) || 0, pi = S.cibi.find((c) => c.id === "pisello"), la = S.cibi.find((c) => c.id === "latte-scremato");
+    return { sc, ml, pi, la, k: (pi ? pi.kcal * sc * 30 / 100 : 0) + (la ? la.kcal * ml / 100 : 0), p: (pi ? pi.p * sc * 30 / 100 : 0) + (la ? la.p * ml / 100 : 0) }; };
+  const shInfo = () => { const v = shVal(); $("#shInfo").textContent = `${r0(v.k)} kcal · ${r0(v.p)} g di proteine`; };
+  $("#shScoop").oninput = shInfo; $("#shLatte").oninput = shInfo; shInfo();
+  $("#shAdd").onclick = () => {
+    const v = shVal(); if (!v.pi || !v.la) { alert("Mancano tra i cibi le proteine di pisello o il latte scremato."); return; }
+    if (!v.sc && !v.ml) return;
+    S.shaker = { scoop: v.sc, latte: v.ml };
+    const pasto = $("#pasto").value;
+    if (v.sc) (S.pasti[d] = S.pasti[d] || []).push({ id: uid(), cibo: "pisello", g: r1(v.sc * 30), pasto });
+    if (v.ml) (S.pasti[d] = S.pasti[d] || []).push({ id: uid(), cibo: "latte-scremato", g: v.ml, pasto });
     save(); render();
   };
   $("#copiaIeri").onclick = () => {
@@ -1442,7 +1480,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.20.0";
+const VERSIONE = "1.21.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

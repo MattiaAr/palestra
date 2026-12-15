@@ -1,5 +1,5 @@
 // Cache dell'app per usarla offline. Cambia VERSIONE a ogni rilascio (e il ?v= in index.html).
-const VERSIONE = "palestra-1.20.0";
+const VERSIONE = "palestra-1.21.0";
 const FILE = ["./", "index.html", "style.css", "plan.js", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSIONE).then((c) => c.addAll(FILE))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

@@ -298,3 +298,5 @@ input[type=time] { color-scheme:dark; }
 
 /* menù */
 .menu-p { border-top:1px solid var(--line); padding:10px 0 4px; } .menu-p p { margin:4px 0 8px; font-size:13px; } .menu h2 { margin-bottom:6px; }
+
+.shaker-box { border:1px solid var(--line); border-radius:14px; padding:10px 12px; margin:10px 0; } .shaker-box p { margin:2px 0 0; font-size:13px; }
