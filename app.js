@@ -726,13 +726,30 @@ function vAllena() {
     ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${esc(nomeSeduta(a))} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
   </section>`;
 }
-const eserciziAttivi = (a) => [...P.sedute[a.seduta].esercizi, ...(a.altri || [])];
+// Durata scelta all'avvio: cambia serie e recuperi, e se serve toglie i complementari dal fondo.
+// multi = esercizio fondamentale (multiarticolare pesante): recupero lungo, non si toglie mai.
+const DURATE = {
+  45: { multi: 120, comp: 75, serie: (e) => e.serie },
+  60: { multi: 150, comp: 90, serie: (e) => Math.max(e.serie, 3) },
+  75: { multi: 180, comp: 90, serie: (e) => (e.multi ? 4 : 3) }
+};
+const stimaMinuti = (es) => Math.round(5 + es.reduce((t, e) => t + e.serie * (45 + e.rest), 0) / 60);
+function adattaSeduta(k, minuti) {
+  const d = DURATE[minuti]; if (!d) return P.sedute[k].esercizi;
+  let es = P.sedute[k].esercizi.map((e) => ({ ...e, serie: d.serie(e), rest: e.multi ? d.multi : d.comp }));
+  while (stimaMinuti(es) > minuti + 3) {
+    let i = es.length - 1; while (i >= 0 && (es[i].multi || /wrist/.test(es[i].id))) i--;
+    if (i < 0) break; es.splice(i, 1);
+  }
+  return es;
+}
+const eserciziAttivi = (a) => [...(a.minuti ? adattaSeduta(a.seduta, a.minuti) : P.sedute[a.seduta].esercizi), ...(a.altri || [])];
 function vAllenaAttivo() {
   const a = S.attivo, sed = { ...P.sedute[a.seduta], esercizi: eserciziAttivi(a) };
   const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
   const corrente = sed.esercizi.find((e) => (a.esercizi[e.id] || []).length < e.serie);
   return `
-  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${esc(sed.nome)}</h2>${a.inizio ? `<div class="trascorso">⏱ <b id="trascorso">${trascorso(a.inizio)}</b></div>` : ""}</div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
+  <section class="card head-ex"><div><div class="eyebrow">${a.inizio ? `iniziata alle ${new Date(a.inizio).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "in corso"}</div><h2>${esc(sed.nome)}</h2>${a.minuti ? `<div class="muted">${a.minuti} minuti</div>` : ""}${a.inizio ? `<div class="trascorso">⏱ <b id="trascorso">${trascorso(a.inizio)}</b></div>` : ""}</div><span class="prog">${completi}/${sed.esercizi.length}</span></section>
   ${sed.esercizi.map((e) => {
     const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
     const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
@@ -765,8 +782,16 @@ function vAllenaAttivo() {
 }
 function bindAllena() {
   document.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => {
-    S.attivo = { id: uid(), data: oggi(), seduta: b.dataset.start, esercizi: {}, extra: {}, inizio: Date.now() };
-    save(); tieniAcceso(true); render();
+    const k = b.dataset.start;
+    foglio(`<h2>Quanto tempo hai?</h2><p class="muted">${esc(P.sedute[k].nome)}</p>
+      ${[45, 60, 75].map((m) => { const es = adattaSeduta(k, m), tolti = P.sedute[k].esercizi.length - es.length;
+        return `<button class="btn ${m === 60 ? "primary" : ""}" data-min="${m}"><b>${m} minuti</b><br><small>${es.length} esercizi · ${es.reduce((t, e) => t + e.serie, 0)} serie · circa ${stimaMinuti(es)} min${tolti ? ` · senza ${tolti} complementar${tolti === 1 ? "e" : "i"}` : ""}</small></button>`; }).join("")}
+      <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
+      el.querySelectorAll("[data-min]").forEach((x) => (x.onclick = () => {
+        S.attivo = { id: uid(), data: oggi(), seduta: k, minuti: +x.dataset.min, esercizi: {}, extra: {}, inizio: Date.now() };
+        save(); chiudi(); tieniAcceso(true); render();
+      }));
+    });
   }));
   document.querySelectorAll("[data-del-all]").forEach((b) => (b.onclick = () => {
     if (!confirm("Eliminare questo allenamento?")) return;
@@ -1480,7 +1505,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.21.0";
+const VERSIONE = "1.22.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

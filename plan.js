@@ -11,7 +11,7 @@ window.PIANO = {
     A: {
       nome: "A · Braccia e spalle",
       esercizi: [
-        { id: "lever-shoulder", nome: "Lever Seated Shoulder Press (spalle)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "lever-shoulder", nome: "Lever Seated Shoulder Press (spalle)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90, multi: true },
         { id: "ly-delta-machine", nome: "Delta Machine (deltoide posteriore)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
         { id: "lateral", nome: "Lateral Raise (alzate laterali)", serie: 3, repMin: 8, repMax: 8, step: 2, rest: 45 },
         { id: "ly-arm-curl", nome: "Arm Curl (bicipiti alla macchina)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
@@ -24,10 +24,10 @@ window.PIANO = {
     B: {
       nome: "B · Petto e schiena",
       esercizi: [
-        { id: "lever-chest", nome: "Lever Chest Press (chest press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105 },
-        { id: "low-row", nome: "Low Seated Row (pulley basso)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "lever-chest", nome: "Lever Chest Press (chest press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105, multi: true },
+        { id: "low-row", nome: "Low Seated Row (pulley basso)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90, multi: true },
         { id: "pectoral", nome: "Pectoral Machine (pectoral fly)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
-        { id: "pulley", nome: "Pulley (lat machine)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90 },
+        { id: "pulley", nome: "Pulley (lat machine)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90, multi: true },
         { id: "ly-upper-back", nome: "Upper Back (rematore alto)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
         { id: "rev-wrist", nome: "One arm Revers Wrist Curl (avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 30 }
       ]
@@ -35,8 +35,8 @@ window.PIANO = {
     C: {
       nome: "C · Gambe e richiamo braccia",
       esercizi: [
-        { id: "sled-45", nome: "Sled 45° Leg Wide Press (pressa 45°)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 120, gambe: true },
-        { id: "leg-press", nome: "Lever Seated Leg Press (pressa orizzontale)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105, gambe: true },
+        { id: "sled-45", nome: "Sled 45° Leg Wide Press (pressa 45°)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 120, gambe: true, multi: true },
+        { id: "leg-press", nome: "Lever Seated Leg Press (pressa orizzontale)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 105, gambe: true, multi: true },
         { id: "leg-curl", nome: "Lever Seated Leg Curl (femorali)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
         { id: "leg-ext", nome: "Lever Leg Extension (quadricipiti)", serie: 2, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
         { id: "ly-lever-seated-calf-press", nome: "Rotary Calf Technogym (polpacci, in Lyfta Lever Seated Calf Press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 45, gambe: true },
