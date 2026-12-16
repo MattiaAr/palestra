@@ -18,7 +18,7 @@ window.PIANO = {
         { id: "ly-arm-extension", nome: "Arm Extension (tricipiti alla macchina)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60 },
         { id: "ly-seated-bench-extension", nome: "Seated Bench Extension (french press con manubrio da seduto)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 },
         { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 },
-        { id: "wrist-curl", nome: "One arm Wrist Curl (avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 30 }
+        { id: "wrist-curl", nome: "One arm Wrist Curl (avambracci)", serie: 2, repMin: 15, repMax: 20, step: 2, rest: 30 }
       ]
     },
     B: {
@@ -29,7 +29,7 @@ window.PIANO = {
         { id: "pectoral", nome: "Pectoral Machine (pectoral fly)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
         { id: "pulley", nome: "Pulley (lat machine)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 90, multi: true },
         { id: "ly-upper-back", nome: "Upper Back (rematore alto)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 75 },
-        { id: "rev-wrist", nome: "One arm Revers Wrist Curl (avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 30 },
+        { id: "rev-wrist", nome: "One arm Revers Wrist Curl (avambracci)", serie: 2, repMin: 15, repMax: 20, step: 2, rest: 30 },
         { id: "ly-rotazione-avambracci", nome: "Rotazione Avambracci (rotazioni di 180° a gomiti piegati)", serie: 2, repMin: 30, repMax: 30, step: 1, rest: 30 }
       ]
     },
@@ -41,7 +41,7 @@ window.PIANO = {
         { id: "leg-curl", nome: "Lever Seated Leg Curl (femorali)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
         { id: "leg-ext", nome: "Lever Leg Extension (quadricipiti)", serie: 2, repMin: 8, repMax: 8, step: 5, rest: 60, gambe: true },
         { id: "ly-lever-seated-calf-press", nome: "Rotary Calf Technogym (polpacci, in Lyfta Lever Seated Calf Press)", serie: 3, repMin: 8, repMax: 8, step: 5, rest: 45, gambe: true },
-        { id: "hammer-curl", nome: "Hammer Curl (bicipiti e avambracci)", serie: 2, repMin: 8, repMax: 8, step: 2, rest: 45 },
+        { id: "reverse-curl", nome: "Reverse Curl (curl a presa prona, brachioradiale)", serie: 2, repMin: 8, repMax: 12, step: 1, rest: 45 },
         { id: "ly-internal-crunch-avambracci", nome: "Internal Crunch Avambracci (polsi dentro e fuori a braccia tese)", serie: 2, repMin: 15, repMax: 15, step: 1, rest: 30 }
       ]
     }
