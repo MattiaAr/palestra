@@ -39,7 +39,8 @@ function nuovoStato() {
     pesi: {},         // data -> kg
     misure: [],       // [{data, vita, braccio}]
     creatina: {},     // data -> true
-    sonno: [],        // [{id, inizio, fine}] in millisecondi
+    sonno: [],
+    note: {},         // esercizio -> nota (altezza schienale, sedile, impugnatura...)        // [{id, inizio, fine}] in millisecondi
     tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
     giorniOff: Object.fromEntries(P.giorniJudo.map((g) => [g, "Judo"])), // giorno settimana -> etichetta
     giustifiche: {},  // data -> tipo
@@ -79,6 +80,7 @@ function pulisciStato(d) {
   for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "pasti"]) for (const d2 of Object.keys(out[k])) if (!isData(d2)) delete out[k][d2];
   for (const d2 of Object.keys(out.pesi)) if (!Number.isFinite(+out.pesi[d2])) delete out.pesi[d2]; else out.pesi[d2] = +out.pesi[d2];
   for (const d2 of Object.keys(out.pasti)) out.pasti[d2] = Array.isArray(out.pasti[d2]) ? out.pasti[d2].filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(+x.g)) : [];
+  for (const k of Object.keys(out.note)) if (typeof out.note[k] !== "string") delete out.note[k];
   out.sonno = out.sonno.filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(x.inizio) && (x.fine == null || Number.isFinite(x.fine)));
   out.misure = out.misure.filter((m) => ogg(m) && isData(m.data));
   if (out.sedute != null && !ogg(out.sedute)) delete out.sedute;
@@ -493,7 +495,7 @@ function unisci(loc, rem) {
   for (const d of new Set([...Object.keys(vec.pasti || {}), ...Object.keys(nuo.pasti || {})])) {
     const v = perId((vec.pasti || {})[d], (nuo.pasti || {})[d]); if (v.length) out.pasti[d] = v;
   }
-  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
+  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "note"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
   out.attivo = loc.attivo || null; // l'allenamento in corso resta su questo dispositivo
   return pulisciStato(out);
 }
@@ -785,6 +787,7 @@ function vAllenaAttivo() {
       <div class="ex-head"><h3>${esc(e.nome)}</h3>${tag}</div>
       ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
       <div class="meta">${e.serie} × ${rip(e)} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
+      ${S.note[e.id] ? `<p class="nota-es" data-nota="${e.id}">📝 ${esc(S.note[e.id])}</p>` : `<button class="link" data-nota="${e.id}">📝 aggiungi nota</button>`}
       <div class="sets">${righe}</div>
       <button class="link" data-extra="${e.id}">+ aggiungi una serie</button>
     </section>`;
@@ -795,7 +798,16 @@ function vAllenaAttivo() {
     <button class="btn danger" id="annullaAll">Annulla allenamento</button>
   </section>`;
 }
+function modificaNota(id, nome) {
+  foglio(`<h2>Nota</h2><p class="muted">${esc(nome)}</p>
+    <label class="grow">Altezza schienale, sedile, impugnatura...<textarea id="notaTxt" rows="4">${esc(S.note[id] || "")}</textarea></label>
+    <button class="btn primary" id="notaSalva">Salva</button><button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
+    $("#notaSalva", el).onclick = () => { const t = $("#notaTxt", el).value.trim(); if (t) S.note[id] = t.slice(0, 500); else delete S.note[id]; save(); chiudi(); render(); };
+    setTimeout(() => $("#notaTxt", el).focus(), 50);
+  });
+}
 function bindAllena() {
+  document.querySelectorAll("[data-nota]").forEach((b) => (b.onclick = () => { const e = tuttiGliEsercizi().find((x) => x.id === b.dataset.nota) || eserciziAttivi(S.attivo || { seduta: P.ordine[0] }).find((x) => x.id === b.dataset.nota); modificaNota(b.dataset.nota, e ? e.nome : b.dataset.nota); }));
   document.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.start;
     foglio(`<h2>Quanto tempo hai?</h2><p class="muted">${esc(P.sedute[k].nome)}</p>
@@ -1521,7 +1533,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.23.0";
+const VERSIONE = "1.24.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
