@@ -14,8 +14,8 @@ Una scheda sola, uguale in pausa pranzo e nei giorni liberi. Tre sedute sempre i
 | Lateral Raise | 3 × 8 | 45" |
 | Arm Curl | 3 × 8 | 1' |
 | Arm Extension | 3 × 8 | 1' |
+| Seated Bench Extension | 2 × 8 | 45" |
 | Hammer Curl | 2 × 8 | 45" |
-| Triceps Pushdown | 2 × 8 | 45" |
 | One arm Wrist Curl | 2 × 8 | 30" |
 
 ## B · Petto e schiena (~42 minuti)
@@ -27,6 +27,7 @@ Una scheda sola, uguale in pausa pranzo e nei giorni liberi. Tre sedute sempre i
 | Pulley | 3 × 8 | 1'30" |
 | Upper Back | 3 × 8 | 1'15" |
 | One arm Revers Wrist Curl | 2 × 8 | 30" |
+| Rotazione Avambracci | 2 × 30 | 30" |
 
 ## C · Gambe e richiamo braccia (~43 minuti)
 | Esercizio (nome Lyfta) | Serie × rip | Recupero |
@@ -37,6 +38,7 @@ Una scheda sola, uguale in pausa pranzo e nei giorni liberi. Tre sedute sempre i
 | Lever Leg Extension | 2 × 8 | 1' |
 | Rotary Calf (Lyfta: Lever Seated Calf Press) | 3 × 8 | 45" |
 | Hammer Curl | 2 × 8 | 45" |
+| Internal Crunch Avambracci | 2 × 15 | 30" |
 
 **Perché così:** sono tutte macchine che hai già usato su Lyfta, quindi l'app parte dai tuoi carichi. Gli avambracci lavorano in tutte e tre le sedute (wrist curl e hammer nella A, reverse wrist curl nella B, hammer nella C). Le braccia tornano due volte a settimana grazie al richiamo nella C. Se ti alleni il giorno dopo il judo e sei stanco, resta sul carico della volta scorsa.
 

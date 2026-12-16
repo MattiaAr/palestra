@@ -796,7 +796,7 @@ function adattaSeduta(k, minuti) {
   const d = DURATE[minuti]; if (!d) return P.sedute[k].esercizi;
   let es = P.sedute[k].esercizi.map((e) => ({ ...e, serie: d.serie(e), rest: e.multi ? d.multi : d.comp }));
   while (stimaMinuti(es) > minuti + 3) {
-    let i = es.length - 1; while (i >= 0 && (es[i].multi || /wrist/.test(es[i].id))) i--;
+    let i = es.length - 1; while (i >= 0 && (es[i].multi || /wrist|avambracci/.test(es[i].id))) i--;
     if (i < 0) break; es.splice(i, 1);
   }
   return es;
@@ -1587,7 +1587,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.25.0";
+const VERSIONE = "1.26.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
