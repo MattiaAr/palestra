@@ -305,13 +305,25 @@ function avviaTimer(sec, cosa = "") {
   timerFine = Date.now() + sec * 1000; timerDurata = sec;
   // Il bip viene programmato subito nell'orologio audio: suona in orario anche se il browser rallenta i timer.
   bipProgrammati.forEach((o) => { try { o.stop(); } catch (e) { /* già finito */ } }); bipProgrammati = [];
-  bip(sec);
+  bip(sec); chiediNotifiche();
+  clearTimeout(notificaId); const fine = timerFine; notificaId = setTimeout(() => { if (timerFine === fine) notificaFineRecupero(cosa); }, sec * 1000);
   $("#timer-what").textContent = cosa;
   $("#timer-label").textContent = "Recupero";
   $("#timer").hidden = false;
   clearInterval(timerId);
   timerId = setInterval(tickTimer, 250);
   tickTimer();
+}
+// Notifica di sistema a fine recupero: suona e vibra come le altre notifiche (abbassa la musica).
+let notificaId = null;
+function chiediNotifiche() { try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* non supportate */ } }
+async function notificaFineRecupero(cosa) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const opz = { body: cosa ? `Prossima: ${cosa}` : "Tocca a te", tag: "recupero", renotify: true, vibrate: [400, 150, 400, 150, 400], icon: "icons/icon-192.png", badge: "icons/icon-192.png" };
+    if (reg) await reg.showNotification("Recupero finito 💪", opz); else new Notification("Recupero finito 💪", opz);
+  } catch (e) { /* notifica non disponibile */ }
 }
 function tickTimer() {
   const resto = Math.max(0, Math.round((timerFine - Date.now()) / 1000));
@@ -349,7 +361,7 @@ function bip(ritardo = 0) {
   } catch (e) { /* audio non disponibile */ }
 }
 $("#timer-plus").onclick = () => { timerFine += 30000; timerDurata += 30; tickTimer(); };
-$("#timer-stop").onclick = () => { clearInterval(timerId); bipProgrammati.forEach((x) => { try { x.stop(); } catch (e) { /* finito */ } }); bipProgrammati = []; $("#timer").hidden = true; };
+$("#timer-stop").onclick = () => { clearInterval(timerId); clearTimeout(notificaId); timerFine = 0; bipProgrammati.forEach((x) => { try { x.stop(); } catch (e) { /* finito */ } }); bipProgrammati = []; $("#timer").hidden = true; };
 
 let wakeLock = null;
 async function tieniAcceso(on) {
@@ -791,6 +803,7 @@ function bindAllena() {
         return `<button class="btn ${m === 60 ? "primary" : ""}" data-min="${m}"><b>${m} minuti</b><br><small>${es.length} esercizi · ${es.reduce((t, e) => t + e.serie, 0)} serie · circa ${stimaMinuti(es)} min${tolti ? ` · senza ${tolti} complementar${tolti === 1 ? "e" : "i"}` : ""}</small></button>`; }).join("")}
       <button class="btn ghost" data-chiudi>Annulla</button>`, (el, chiudi) => {
       el.querySelectorAll("[data-min]").forEach((x) => (x.onclick = () => {
+        chiediNotifiche();
         S.attivo = { id: uid(), data: oggi(), seduta: k, minuti: +x.dataset.min, esercizi: {}, extra: {}, inizio: Date.now() };
         save(); chiudi(); tieniAcceso(true); render();
       }));
@@ -1508,7 +1521,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.22.1";
+const VERSIONE = "1.23.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
