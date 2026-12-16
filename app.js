@@ -303,6 +303,9 @@ function controllaAdattamento() {
 let timerFine = 0, timerId = null, timerDurata = 1;
 function avviaTimer(sec, cosa = "") {
   timerFine = Date.now() + sec * 1000; timerDurata = sec;
+  // Il bip viene programmato subito nell'orologio audio: suona in orario anche se il browser rallenta i timer.
+  bipProgrammati.forEach((o) => { try { o.stop(); } catch (e) { /* già finito */ } }); bipProgrammati = [];
+  bip(sec);
   $("#timer-what").textContent = cosa;
   $("#timer-label").textContent = "Recupero";
   $("#timer").hidden = false;
@@ -318,7 +321,6 @@ function tickTimer() {
     clearInterval(timerId);
     $("#timer-label").textContent = "Vai!";
     if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 400]);
-    bip();
     setTimeout(() => { if (Date.now() >= timerFine) $("#timer").hidden = true; }, 4000);
   }
 }
@@ -331,22 +333,23 @@ function sbloccaAudio() {
   } catch (e) { /* audio non disponibile */ }
 }
 document.addEventListener("pointerdown", sbloccaAudio, { passive: true });
-function bip() {
+let bipProgrammati = [];
+function bip(ritardo = 0) {
   try {
     sbloccaAudio(); if (!audioCtx) return;
     const ctx = audioCtx;
-    [0, 0.3, 0.6].forEach((t, i) => {
+    [0, 0.3, 0.6].map((t) => t + ritardo).forEach((t, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = "square"; o.frequency.value = i === 2 ? 1320 : 880; o.connect(g); g.connect(ctx.destination);
       g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
       g.gain.exponentialRampToValueAtTime(0.6, ctx.currentTime + t + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + (i === 2 ? 0.45 : 0.2));
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.5);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.5); bipProgrammati.push(o);
     });
   } catch (e) { /* audio non disponibile */ }
 }
 $("#timer-plus").onclick = () => { timerFine += 30000; timerDurata += 30; tickTimer(); };
-$("#timer-stop").onclick = () => { clearInterval(timerId); $("#timer").hidden = true; };
+$("#timer-stop").onclick = () => { clearInterval(timerId); bipProgrammati.forEach((x) => { try { x.stop(); } catch (e) { /* finito */ } }); bipProgrammati = []; $("#timer").hidden = true; };
 
 let wakeLock = null;
 async function tieniAcceso(on) {
@@ -1505,7 +1508,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.22.0";
+const VERSIONE = "1.22.1";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
