@@ -473,6 +473,47 @@ async function leggiRemoto() {
   shaRemoto = j.sha;
   return JSON.parse(fromB64(j.content));
 }
+// ---------- foto degli esercizi ----------
+// Le foto stanno fuori dai dati (sarebbero troppo pesanti): in localStorage e nel repo come foto.json.
+// FOTO = { aggiornato, foto: { esercizio: dataURL | null (cancellata) , ... }, quando: { esercizio: ms } }
+const FOTO_KEY = KEY + "-foto";
+let FOTO = (() => { try { const f = JSON.parse(localStorage.getItem(FOTO_KEY)); if (f && ogg(f.foto)) return { quando: {}, ...f }; } catch (e) { /* rovinato */ } return { aggiornato: 0, foto: {}, quando: {} }; })();
+const fotoDi = (id) => (typeof FOTO.foto[id] === "string" && FOTO.foto[id].startsWith("data:image/") ? FOTO.foto[id] : null);
+function salvaFoto(id, url) { FOTO.foto[id] = url; FOTO.quando[id] = Date.now(); FOTO.aggiornato = Date.now(); localStorage.setItem(FOTO_KEY, JSON.stringify(FOTO)); syncFoto().catch((e) => console.warn(e)); }
+let shaFoto = null;
+async function syncFoto() {
+  if (DEMO || !CFG.token || !CFG.repo || !navigator.onLine) return;
+  const r = await fetch(ghUrl("foto.json") + "?t=" + Date.now(), { headers: ghHeaders(), cache: "no-store" });
+  let rem = { aggiornato: 0, foto: {}, quando: {} };
+  if (r.ok) { const j = await r.json(); shaFoto = j.sha; try { const x = JSON.parse(fromB64(j.content)); if (x && ogg(x.foto)) rem = { quando: {}, ...x }; } catch (e) { /* file rovinato */ } }
+  else if (r.status !== 404) return;
+  if (rem.aggiornato === FOTO.aggiornato) return;
+  const out = { aggiornato: Math.max(rem.aggiornato, FOTO.aggiornato), foto: {}, quando: {} };
+  for (const id of new Set([...Object.keys(rem.foto), ...Object.keys(FOTO.foto)])) {
+    const l = FOTO.quando[id] || 0, m = (rem.quando || {})[id] || 0, src = l >= m ? FOTO : rem;
+    out.foto[id] = src.foto[id] ?? null; out.quando[id] = Math.max(l, m);
+  }
+  const cambiaLocale = JSON.stringify(out.foto) !== JSON.stringify(FOTO.foto), cambiaRemoto = JSON.stringify(out.foto) !== JSON.stringify(rem.foto);
+  FOTO = out; localStorage.setItem(FOTO_KEY, JSON.stringify(FOTO));
+  if (cambiaLocale) render();
+  if (cambiaRemoto) {
+    const body = { message: "Foto esercizi", content: toB64(JSON.stringify(FOTO)) }; if (shaFoto) body.sha = shaFoto;
+    const p = await fetch(ghUrl("foto.json"), { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
+    if (p.ok) shaFoto = (await p.json()).content.sha;
+  }
+}
+// Rimpicciolisce la foto (lato lungo 480 px, JPEG) per tenerla leggera.
+function riduciFoto(file) {
+  return new Promise((ok, ko) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const s = Math.min(1, 480 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.6)); };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("foto non leggibile")); };
+    img.src = url;
+  });
+}
+
 // Sincronizzazione: dati.json nel repo è la copia comune di tutti i dispositivi.
 // CFG.syncBase = "aggiornato" dell'ultima versione scambiata con GitHub.
 // Se è cambiato solo il remoto lo prendo, se è cambiato solo il locale lo carico,
@@ -787,7 +828,9 @@ function vAllenaAttivo() {
       <div class="ex-head"><h3>${esc(e.nome)}</h3>${tag}</div>
       ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
       <div class="meta">${e.serie} × ${rip(e)} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
-      ${S.note[e.id] ? `<p class="nota-es" data-nota="${e.id}">📝 ${esc(S.note[e.id])}</p>` : `<button class="link" data-nota="${e.id}">📝 aggiungi nota</button>`}
+      ${fotoDi(e.id) ? `<img class="foto-es" src="${fotoDi(e.id)}" alt="" data-foto="${e.id}">` : ""}
+      ${S.note[e.id] ? `<p class="nota-es" data-nota="${e.id}">📝 ${esc(S.note[e.id])}</p>` : ""}
+      <div class="row es-extra">${S.note[e.id] ? "" : `<button class="link" data-nota="${e.id}">📝 aggiungi nota</button>`}${fotoDi(e.id) ? "" : `<label class="link">📷 aggiungi foto<input type="file" accept="image/*" data-foto-in="${e.id}" hidden></label>`}</div>
       <div class="sets">${righe}</div>
       <button class="link" data-extra="${e.id}">+ aggiungi una serie</button>
     </section>`;
@@ -807,6 +850,17 @@ function modificaNota(id, nome) {
   });
 }
 function bindAllena() {
+  document.querySelectorAll("[data-foto-in]").forEach((inp) => (inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    try { salvaFoto(inp.dataset.fotoIn, await riduciFoto(f)); render(); } catch (e) { alert("Non riesco a leggere la foto."); }
+  }));
+  document.querySelectorAll("[data-foto]").forEach((im) => (im.onclick = () => {
+    const id = im.dataset.foto;
+    foglio(`<img class="foto-big" src="${fotoDi(id)}" alt=""><label class="btn">📷 Cambia foto<input type="file" accept="image/*" id="fotoCambia" hidden></label><button class="btn danger" id="fotoTogli">Togli la foto</button><button class="btn ghost" data-chiudi>Chiudi</button>`, (el, chiudi) => {
+      $("#fotoCambia", el).onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { salvaFoto(id, await riduciFoto(f)); chiudi(); render(); } catch (e) { alert("Non riesco a leggere la foto."); } };
+      $("#fotoTogli", el).onclick = () => { salvaFoto(id, null); chiudi(); render(); };
+    });
+  }));
   document.querySelectorAll("[data-nota]").forEach((b) => (b.onclick = () => { const e = tuttiGliEsercizi().find((x) => x.id === b.dataset.nota) || eserciziAttivi(S.attivo || { seduta: P.ordine[0] }).find((x) => x.id === b.dataset.nota); modificaNota(b.dataset.nota, e ? e.nome : b.dataset.nota); }));
   document.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.start;
@@ -1533,7 +1587,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
 };
-const VERSIONE = "1.24.0";
+const VERSIONE = "1.25.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -1561,6 +1615,7 @@ async function avvio() {
   if (S.attivo) { tab = "allena"; tieniAcceso(true); }
   render();
   try { const a = await caricaStorico(), b = await caricaPesi(), c = await caricaAggiunte(); if (a || b || c) render(); } catch (e) { console.warn(e); }
+  if (!DEMO) syncFoto().catch((e) => console.warn(e));
   if (DEMO) statoSync("demo", "wait"); else if (CFG.token && CFG.repo) backup().catch((e) => statoSync("sync ✗", "err") || console.warn(e));
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); if (!DEMO && CFG.token && CFG.repo) backup().catch((e) => statoSync("sync ✗", "err") || console.warn(e)); } });

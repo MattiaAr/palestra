@@ -303,3 +303,7 @@ input[type=time] { color-scheme:dark; }
 
 .nota-es { margin:6px 0 2px; padding:8px 10px; border-radius:10px; background:var(--chip); color:var(--chiptxt); font-size:13px; white-space:pre-wrap; cursor:pointer; }
 textarea { width:100%; font:inherit; color:var(--txt); background:var(--input); border:1px solid var(--line); border-radius:12px; padding:10px; margin-top:6px; }
+
+.foto-es { display:block; width:100%; max-height:180px; object-fit:cover; border-radius:12px; margin:8px 0 2px; cursor:pointer; }
+.foto-big { width:100%; border-radius:14px; margin-bottom:10px; }
+.es-extra { gap:16px; flex-wrap:wrap; } .es-extra .link { cursor:pointer; }
