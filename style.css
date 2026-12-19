@@ -307,3 +307,15 @@ textarea { width:100%; font:inherit; color:var(--txt); background:var(--input); 
 .foto-es { display:block; width:100%; max-height:180px; object-fit:cover; border-radius:12px; margin:8px 0 2px; cursor:pointer; }
 .foto-big { width:100%; border-radius:14px; margin-bottom:10px; }
 .es-extra { gap:16px; flex-wrap:wrap; } .es-extra .link { cursor:pointer; }
+/* recap di fine allenamento */
+.recap-num { display:flex; gap:8px; margin:12px 0 4px; }
+.recap-num div { flex:1; background:var(--track); border-radius:12px; padding:8px 4px; text-align:center; }
+.recap-num strong { display:block; font-size:18px; } .recap-num span { font-size:11px; color:var(--mut); }
+.sagome { display:flex; justify-content:center; gap:10px; margin:10px 0 6px; }
+.sagoma { width:46%; max-width:170px; height:auto; }
+.sagoma .corpo > * { fill:#232a33; }
+.sagoma .mu { fill:#323b46; stroke:var(--card); stroke-width:.6; }
+.sagoma .mu.pri { fill:#ef5350; } .sagoma .mu.sec { fill:#4f8ff7; }
+.legenda { display:flex; align-items:flex-start; gap:8px; font-size:14px; color:var(--mut); margin:4px 0; }
+.pal { flex:none; width:12px; height:12px; border-radius:4px; margin-top:4px; } .pal.pri { background:#ef5350; } .pal.sec { background:#4f8ff7; }
+.recap-es li { display:flex; flex-direction:column; gap:6px; }

@@ -582,7 +582,8 @@ function spiegaErrore(e) {
 // Fino alle 4 di notte i pasti si segnano sul giorno prima (spuntino dopo mezzanotte).
 const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : oggi());
 let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
-const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno" };
+const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno", recap: "Recap" };
+let recapId = null;
 function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
 
@@ -781,7 +782,7 @@ function vAllena() {
   </section>
   <section class="card">
     <h2>Ultimi allenamenti</h2>
-    ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${esc(nomeSeduta(a))} <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
+    ${storico.length ? `<ul class="plain">${storico.map((a) => `<li>${bella(a.data)} · ${esc(nomeSeduta(a))} <button class="link" data-recap="${a.id}">recap</button> <button class="link" data-del-all="${a.id}">elimina</button></li>`).join("")}</ul>` : `<p class="muted">Nessuno ancora.</p>`}
   </section>`;
 }
 // Durata scelta all'avvio: cambia serie e recuperi, e se serve toglie i complementari dal fondo.
@@ -875,6 +876,7 @@ function bindAllena() {
       }));
     });
   }));
+  document.querySelectorAll("[data-recap]").forEach((b) => (b.onclick = () => { recapId = b.dataset.recap; vai("recap"); }));
   document.querySelectorAll("[data-del-all]").forEach((b) => (b.onclick = () => {
     if (!confirm("Eliminare questo allenamento?")) return;
     S.allenamenti = S.allenamenti.filter((a) => a.id !== b.dataset.delAll); segnaCancellato(b.dataset.delAll); save(); render();
@@ -907,7 +909,7 @@ function bindAllena() {
     const ora = a.inizio ? new Date(a.inizio).toTimeString().slice(0, 5) : "";
     S.allenamenti.push({ id: a.id, data: a.data, seduta: a.seduta, esercizi: a.esercizi, ora, durata: a.inizio ? Math.round((Date.now() - a.inizio) / 1000) : 0 });
     ordinaAllenamenti();
-    S.attivo = null; save(); tieniAcceso(false); clearInterval(timerId); $("#timer").hidden = true; vai("oggi");
+    S.attivo = null; save(); tieniAcceso(false); clearInterval(timerId); $("#timer").hidden = true; recapId = a.id; vai("recap");
   };
   $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); render(); } };
 }
@@ -1583,11 +1585,105 @@ function bindWrapped() {
   const st = $("#storia"); if (st) st.onclick = () => apriWrapped(annoScelto || annoWrapped());
 }
 
+// ---------- recap di fine allenamento ----------
+// Muscoli lavorati per esercizio: p = primari (rosso), s = secondari (blu).
+const MUSCOLI_ES = {
+  "lever-shoulder": ["spalle-ant spalle-lat", "tricipiti trapezio"], "ly-seated-shoulder-press": ["spalle-ant spalle-lat", "tricipiti trapezio"], "ly-press": ["spalle-ant spalle-lat", "tricipiti trapezio"],
+  "ly-delta-machine": ["spalle-post", "trapezio"], lateral: ["spalle-lat", "spalle-ant trapezio"],
+  "ly-arm-curl": ["bicipiti", "avambracci"], "ly-biceps-curl": ["bicipiti", "avambracci"], "ly-alternate-biceps-curl": ["bicipiti", "avambracci"],
+  "ly-concentration-curl": ["bicipiti", "avambracci"], "ly-dumbbell-incline-curl": ["bicipiti", "avambracci"], "ly-lever-preacher-curl": ["bicipiti", "avambracci"],
+  "ly-dumbbell-standing-one-arm-curl-over-incline-bench": ["bicipiti", "avambracci"],
+  "hammer-curl": ["bicipiti avambracci", ""], "reverse-curl": ["avambracci", "bicipiti"],
+  "ly-arm-extension": ["tricipiti", ""], "ly-seated-bench-extension": ["tricipiti", ""], pushdown: ["tricipiti", ""], "ly-cable-pushdown": ["tricipiti", ""],
+  "ly-dumbbell-one-arm-french-press-on-exercise-ball": ["tricipiti", ""],
+  "wrist-curl": ["avambracci", ""], "rev-wrist": ["avambracci", ""], "ly-rotazione-avambracci": ["avambracci", ""], "ly-internal-crunch-avambracci": ["avambracci", ""],
+  "lever-chest": ["petto", "spalle-ant tricipiti"], "ly-machine-inner-chest-press": ["petto", "spalle-ant tricipiti"], "ly-push-up": ["petto", "spalle-ant tricipiti addominali"],
+  pectoral: ["petto", "spalle-ant"], "ly-cable-standing-up-straight-crossovers": ["petto", "spalle-ant"],
+  "low-row": ["dorsali", "bicipiti spalle-post trapezio"], "ly-straight-back-seated-row": ["dorsali", "bicipiti spalle-post trapezio"], "ly-low-pull": ["dorsali", "bicipiti spalle-post"],
+  pulley: ["dorsali", "bicipiti spalle-post"], "ly-upper-back": ["trapezio spalle-post", "dorsali bicipiti"], "ly-high-pull": ["trapezio spalle-post", "dorsali bicipiti"],
+  "sled-45": ["quadricipiti glutei", "femorali adduttori"], "leg-press": ["quadricipiti glutei", "femorali adduttori"], "ly-lever-horizontal-leg-press": ["quadricipiti glutei", "femorali adduttori"],
+  "ly-dumbbell-bulgarian-split-squat": ["quadricipiti glutei", "femorali adduttori"],
+  "leg-curl": ["femorali", "polpacci"], "leg-ext": ["quadricipiti", ""], "ly-lever-seated-calf-press": ["polpacci", ""],
+  "ly-abductors": ["glutei", ""], "ly-abductor-culo": ["glutei", ""],
+  "ly-crunch-floor": ["addominali", "obliqui"], "ly-lever-seated-crunch": ["addominali", "obliqui"], "ly-lever-seated-full-crunch": ["addominali", "obliqui"],
+  "ly-rotatory-torso": ["obliqui", "addominali"]
+};
+// Esercizi nuovi o importati: si indovina dal nome.
+const MUSCOLI_NOME = [
+  [/calf|polpacc/i, "polpacci", ""], [/leg curl|femoral/i, "femorali", "polpacci"], [/leg ext|quadric/i, "quadricipiti", ""],
+  [/squat|leg press|pressa|affond|lunge/i, "quadricipiti glutei", "femorali adduttori"], [/abduct|glute|hip thrust/i, "glutei", ""], [/adduct/i, "adduttori", ""],
+  [/wrist|avambracc|polso/i, "avambracci", ""], [/hammer/i, "bicipiti avambracci", ""], [/curl|bicip/i, "bicipiti", "avambracci"],
+  [/pushdown|extension|french|tricip|dip/i, "tricipiti", ""], [/lateral|alzat/i, "spalle-lat", "spalle-ant trapezio"],
+  [/rear|delta|posterior/i, "spalle-post", "trapezio"], [/shoulder|military|spalle/i, "spalle-ant spalle-lat", "tricipiti trapezio"],
+  [/chest|bench|pector|petto|fly|crossover|push.?up/i, "petto", "spalle-ant tricipiti"], [/shrug|upper back|trapez|high pull/i, "trapezio spalle-post", "dorsali"],
+  [/row|pull|lat|rematore|dorsal|trazion/i, "dorsali", "bicipiti spalle-post"], [/crunch|abdom|plank/i, "addominali", "obliqui"], [/torso|obliq|twist/i, "obliqui", "addominali"],
+  [/back ext|hyperext|lombar|deadlift|stacco/i, "lombari femorali", "glutei"]
+];
+function muscoliDi(id, nome) {
+  const m = MUSCOLI_ES[id] || (MUSCOLI_NOME.find(([re]) => re.test(nome || "")) || []).slice(1);
+  return { p: (m[0] || "").split(" ").filter(Boolean), s: (m[1] || "").split(" ").filter(Boolean) };
+}
+const NOMI_MUSCOLI = {
+  petto: "Petto", "spalle-ant": "Spalle (anteriori)", "spalle-lat": "Spalle (laterali)", "spalle-post": "Spalle (posteriori)", bicipiti: "Bicipiti", tricipiti: "Tricipiti",
+  avambracci: "Avambracci", addominali: "Addominali", obliqui: "Obliqui", dorsali: "Dorsali", trapezio: "Trapezio", lombari: "Lombari",
+  glutei: "Glutei", quadricipiti: "Quadricipiti", femorali: "Femorali", adduttori: "Adduttori", polpacci: "Polpacci"
+};
+// Sagoma davanti e dietro: ogni forma porta il muscolo in data-m.
+function sagoma(dietro, col) {
+  const f = (m, el) => el.replace(/^<(\w+)/, `<$1 class="mu ${col(m)}"`);
+  const coppia = (m, x, y, rx, ry) => f(m, `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"/>`) + f(m, `<ellipse cx="${100 - x}" cy="${y}" rx="${rx}" ry="${ry}"/>`);
+  const base = `<g class="corpo"><circle cx="50" cy="15" r="10"/><rect x="45" y="23" width="10" height="9" rx="3"/>
+    <path d="M30 34 Q50 28 70 34 L73 60 Q68 82 66 96 L34 96 Q32 82 27 60 Z"/>
+    <path d="M29 36 Q20 40 19 62 L15 102 L21 103 L28 66 Z"/><path d="M71 36 Q80 40 81 62 L85 102 L79 103 L72 66 Z"/>
+    <path d="M34 94 L66 94 L65 112 L58 178 L52 178 L50 116 L48 178 L42 178 L35 112 Z"/></g>`;
+  const fr = !dietro
+    ? coppia("spalle-ant", 32, 40, 5.5, 6) + coppia("spalle-lat", 27, 43, 3, 6) + coppia("petto", 42, 47, 8, 6.5) + coppia("bicipiti", 24.5, 59, 3.6, 9)
+      + coppia("avambracci", 19.5, 82, 3.2, 12) + f("addominali", `<rect x="44" y="56" width="12" height="34" rx="4"/>`) + coppia("obliqui", 38, 74, 3.5, 11)
+      + coppia("quadricipiti", 42, 125, 6.5, 20) + coppia("adduttori", 48, 112, 2, 9) + coppia("polpacci", 43.5, 160, 3.2, 12)
+    : f("trapezio", `<path d="M42 28 L58 28 L66 36 L56 50 L44 50 L34 36 Z"/>`) + coppia("spalle-post", 31, 41, 5.5, 6) + coppia("spalle-lat", 27, 43, 3, 6)
+      + coppia("dorsali", 40, 62, 7.5, 14) + coppia("tricipiti", 24.5, 58, 3.6, 9) + coppia("avambracci", 19.5, 82, 3.2, 12)
+      + f("lombari", `<rect x="45" y="74" width="10" height="18" rx="4"/>`) + coppia("glutei", 43, 103, 7.5, 8.5)
+      + coppia("femorali", 42.5, 130, 6, 17) + coppia("polpacci", 43.5, 160, 4.5, 12);
+  return `<svg viewBox="0 0 100 184" class="sagoma" role="img" aria-label="${dietro ? "dietro" : "davanti"}">${base}${fr}</svg>`;
+}
+function vRecap() {
+  const a = S.allenamenti.find((x) => x.id === recapId) || S.allenamenti[S.allenamenti.length - 1];
+  if (!a) return `<section class="card"><p class="muted">Nessun allenamento da mostrare.</p></section>`;
+  const nomi = Object.fromEntries(tuttiGliEsercizi().map((e) => [e.id, e.nome]));
+  Object.assign(nomi, a.nomi || {});
+  const fatti = Object.entries(a.esercizi).map(([id, s]) => [id, (s || []).filter((x) => !x.warm)]).filter(([, s]) => s.length);
+  const prim = new Set(), sec = new Set();
+  for (const [id] of fatti) { const m = muscoliDi(id, nomi[id] || id); m.p.forEach((x) => prim.add(x)); m.s.forEach((x) => sec.add(x)); }
+  prim.forEach((x) => sec.delete(x));
+  const col = (m) => (prim.has(m) ? "pri" : sec.has(m) ? "sec" : "");
+  const serie = fatti.reduce((t, [, s]) => t + s.length, 0);
+  const volume = fatti.reduce((t, [, s]) => t + s.reduce((u, x) => u + (x.w || 0) * (x.r || 0), 0), 0);
+  const durata = a.durata ? Math.round(a.durata / 60) + " min" : "";
+  const lista = (set) => [...set].map((m) => NOMI_MUSCOLI[m] || m).join(", ");
+  return `
+  <section class="card recap">
+    <p class="eyebrow">${bella(a.data)}${a.ora ? " · " + a.ora : ""}</p>
+    <h2>${esc(nomeSeduta(a))}</h2>
+    <div class="recap-num"><div><strong>${fatti.length}</strong><span>esercizi</span></div><div><strong>${serie}</strong><span>serie</span></div>
+      <div><strong>${Math.round(volume).toLocaleString("it-IT")}</strong><span>kg sollevati</span></div>${durata ? `<div><strong>${durata}</strong><span>durata</span></div>` : ""}</div>
+    <div class="sagome">${sagoma(false, col)}${sagoma(true, col)}</div>
+    <p class="legenda"><span class="pal pri"></span>Primari${prim.size ? ": " + esc(lista(prim)) : ""}</p>
+    ${sec.size ? `<p class="legenda"><span class="pal sec"></span>Secondari: ${esc(lista(sec))}</p>` : ""}
+  </section>
+  <section class="card">
+    <h2>Esercizi</h2>
+    <ul class="plain recap-es">${fatti.map(([id, s]) => `<li><strong>${esc((nomi[id] || id).split(" (")[0])}</strong>
+      <span class="chips">${s.map((x) => `<span class="chip">${x.w ? r1(x.w) + " kg × " : ""}${x.r}</span>`).join("")}</span></li>`).join("") || `<li class="muted">Nessuna serie registrata.</li>`}</ul>
+  </section>
+  <button class="btn primary" data-go="oggi">Chiudi</button>`;
+}
+function bindRecap() {}
+
 const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
-  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab]
+  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap]
 };
-const VERSIONE = "1.27.1";
+const VERSIONE = "1.28.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -1597,7 +1693,7 @@ setInterval(() => { const el = document.getElementById("trascorso"); if (el && S
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === (tab === "wrapped" ? "progressi" : tab)));
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === (tab === "wrapped" ? "progressi" : tab === "recap" ? "allena" : tab)));
   if (!VISTE[tab]) tab = "oggi";
   const [v, b] = VISTE[tab];
   $("#view").innerHTML = v();
