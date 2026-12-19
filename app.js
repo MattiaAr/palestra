@@ -211,15 +211,29 @@ function calendario() {
   }
   return `<div class="cal-row head cal-head"><span class="cal-w"></span>${["L", "M", "M", "G", "V", "S", "D"].map((g) => `<span>${g}</span>`).join("")}<span class="cal-s"></span></div><div class="cal">${righe}</div>
   <div class="legend"><span><i class="dot gym"></i>palestra</span><span><i class="dot judo fatto"></i>judo fatto</span><span><i class="dot judo"></i>judo da segnare</span><span><i class="dot giust"></i>giustificato</span><span><i class="dot off"></i>off</span></div>
-  ${giornoScelto ? pannelloGiorno(giornoScelto) : `<p class="muted">Tocca un giorno per segnare un giustificativo.</p>`}`;
+  <p class="muted">Tocca un giorno per vedere l'allenamento o segnare judo, palestra o un giustificativo.</p>`;
 }
-function pannelloGiorno(d) {
-  const g = S.giustifiche[d];
-  const j = (S.judo || {})[d];
-  return `<div class="giorno-panel"><b>${bella(d)}</b>${allenatoIl(d) ? ` <span class="muted">· allenamento fatto</span>` : ""}
-    ${isJudo(d) ? `<div class="sub">Judo</div><div class="chips">${Object.entries(STATI_JUDO).map(([k, v]) => `<button class="chip ${j === k ? "on" : ""}" data-judo="${k}" data-d="${d}">${v}</button>`).join("")}</div><div class="sub">Giustificativo palestra</div>` : ""}
-    <div class="chips">${Object.entries(TIPI_GIUST).map(([k, v]) => `<button class="chip ${g === k ? "on" : ""}" data-giust="${k}">${v}</button>`).join("")}
-    ${g ? `<button class="chip" data-giust="">Togli</button>` : ""}</div></div>`;
+// Tocchi un pallino: si apre un foglio con tutto quello che si può fare per quel giorno.
+function apriGiorno(d) {
+  const all = S.allenamenti.filter((a) => a.data === d), g = S.giustifiche[d], j = (S.judo || {})[d];
+  foglio(`
+    <h2>${bella(d)}</h2>
+    <div class="sub">Palestra</div>
+    ${all.map((a) => `<button class="btn giorno-all" data-vedi="${a.id}"><span>🏋️ ${esc(nomeSeduta(a))}${a.ora ? ` · ${a.ora}` : ""}</span><span>Vedi recap ›</span></button>
+      ${a.manuale ? `<button class="link" data-togli-man="${a.id}">togli</button>` : ""}`).join("")}
+    ${all.length ? "" : `<button class="btn" data-palestra>🏋️ Sono andato in palestra</button><p class="muted">Conta come seduta per la streak. Se ti alleni con l'app, si segna da sola.</p>`}
+    ${isJudo(d) ? `<div class="sub">Judo</div><div class="chips">${Object.entries(STATI_JUDO).map(([k, v]) => `<button class="chip ${j === k ? "on" : ""}" data-sj="${k}">${v}</button>`).join("")}</div>` : ""}
+    <div class="sub">Giustificativo</div>
+    <div class="chips">${Object.entries(TIPI_GIUST).map(([k, v]) => `<button class="chip ${g === k ? "on" : ""}" data-sg="${k}">${v}</button>`).join("")}${g ? `<button class="chip" data-sg="">Togli</button>` : ""}</div>
+    <button class="btn ghost" data-chiudi>Chiudi</button>`, (el, chiudi) => {
+    const fatto = () => { save(); render(); chiudi(); setTimeout(() => apriGiorno(d), 210); };
+    el.querySelectorAll("[data-vedi]").forEach((b) => (b.onclick = () => { chiudi(); recapId = b.dataset.vedi; vai("recap"); }));
+    el.querySelectorAll("[data-togli-man]").forEach((b) => (b.onclick = () => { S.allenamenti = S.allenamenti.filter((a) => a.id !== b.dataset.togliMan); segnaCancellato(b.dataset.togliMan); fatto(); }));
+    const p = el.querySelector("[data-palestra]");
+    if (p) p.onclick = () => { S.allenamenti.push({ id: uid(), data: d, seduta: "libera", titolo: "Palestra", esercizi: {}, manuale: true }); ordinaAllenamenti(); fatto(); };
+    el.querySelectorAll("[data-sj]").forEach((b) => (b.onclick = () => { S.judo = S.judo || {}; if (S.judo[d] === b.dataset.sj) delete S.judo[d]; else S.judo[d] = b.dataset.sj; fatto(); }));
+    el.querySelectorAll("[data-sg]").forEach((b) => (b.onclick = () => { if (b.dataset.sg && S.giustifiche[d] !== b.dataset.sg) S.giustifiche[d] = b.dataset.sg; else delete S.giustifiche[d]; fatto(); }));
+  });
 }
 function bindJudo() {
   document.querySelectorAll("[data-judo]").forEach((b) => (b.onclick = () => {
@@ -230,11 +244,7 @@ function bindJudo() {
 }
 function bindCalendario() {
   bindJudo();
-  document.querySelectorAll("[data-giorno]").forEach((b) => (b.onclick = () => { giornoScelto = giornoScelto === b.dataset.giorno ? null : b.dataset.giorno; render(); }));
-  document.querySelectorAll("[data-giust]").forEach((b) => (b.onclick = () => {
-    if (b.dataset.giust) S.giustifiche[giornoScelto] = b.dataset.giust; else delete S.giustifiche[giornoScelto];
-    save(); render();
-  }));
+  document.querySelectorAll("[data-giorno]").forEach((b) => (b.onclick = () => apriGiorno(b.dataset.giorno)));
 }
 
 // ---------- creatina ----------
@@ -1751,7 +1761,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.29.0";
+const VERSIONE = "1.30.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;

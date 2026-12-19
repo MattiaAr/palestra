@@ -324,3 +324,6 @@ input[hidden] { display:none; }
 .forza-btn b { display:block; font-size:17px; } .forza-btn small { display:block; font-size:13px; color:var(--mut); margin-top:2px; }
 .gruppi { margin:0; }
 .chart .pt circle { fill:var(--acc); stroke:var(--card); stroke-width:1.5; }
+.giorno-all { display:flex; justify-content:space-between; align-items:center; text-align:left; }
+.giorno-all span:last-child { color:var(--acc); font-size:14px; }
+.sheet .sub { margin:14px 0 4px; font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; }
