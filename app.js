@@ -613,7 +613,7 @@ const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : ogg
 let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
 const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno", recap: "Recap", forza: "Progressi dei pesi" };
 let recapId = null;
-function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
+function vai(t) { tab = t; try { sessionStorage.setItem("tab", t); } catch (e) {} render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
 
 function barra(nome, val, obj, unita, cls = "") {
@@ -1761,7 +1761,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.30.1";
+const VERSIONE = "1.30.2";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -1786,7 +1786,10 @@ async function avvio() {
     try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
   }
   controllaAdattamento();
-  if (S.attivo) { tab = "allena"; tieniAcceso(true); }
+  // Ricaricando la pagina resti dove eri; all'apertura dell'app, se c'è un allenamento in corso, vai lì.
+  const prima = (() => { try { return sessionStorage.getItem("tab"); } catch (e) { return null; } })();
+  if (prima && VISTE[prima] && prima !== "recap") tab = prima; else if (S.attivo) tab = "allena";
+  if (S.attivo) tieniAcceso(true);
   render();
   try { const a = await caricaStorico(), b = await caricaPesi(), c = await caricaAggiunte(); if (a || b || c) render(); } catch (e) { console.warn(e); }
   if (!DEMO) syncFoto().catch((e) => console.warn(e));
