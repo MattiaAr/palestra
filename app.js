@@ -123,12 +123,24 @@ const rip = (e) => (e.repMin === e.repMax ? String(e.repMax) : `${e.repMin}-${e.
 function suggerimento(ex) {
   const u = ultimeSerie(ex.id, S.attivo && S.attivo.id);
   if (!u) return { w: null, motivo: `Prima volta: scegli un carico con cui fai ${rip(ex)} ripetizioni pulite.` };
+  // Peso di lavoro = il più alto dell'ultima volta. Le serie più leggere prima (riscaldamento o piramide) non contano.
   const w = Math.max(...u.serie.map((s) => s.w || 0));
-  const tutte = u.serie.length >= ex.serie && u.serie.every((s) => s.r >= ex.repMax);
-  const crollo = u.serie.some((s) => s.r < ex.repMin - 2);
-  if (tutte && ex.step > 0) return { w: r1(w + ex.step), motivo: `Tutte le serie a ${ex.repMax} pulite: sali a ${r1(w + ex.step)} kg.`, u };
-  if (crollo && ex.step > 0 && w - ex.step > 0) return { w: r1(w - ex.step), motivo: `L'ultima volta qualche serie è scesa sotto ${ex.repMin - 2}: scendi a ${r1(w - ex.step)} kg.`, u };
-  return { w, motivo: `Resta a ${w} kg finché tutte le serie arrivano a ${ex.repMax} pulite. Segna solo le ripetizioni fatte bene.`, u };
+  const top = u.serie.filter((s) => (s.w || 0) === w);
+  const tutte = top.length >= ex.serie && top.every((s) => s.r >= ex.repMax);
+  const crollo = top.some((s) => s.r < ex.repMin - 2);
+  // Il peso lo decidi tu: l'app ripropone quello dell'ultima volta e ti dice solo quando sei pronto a salire.
+  if (tutte && ex.step > 0) return { w, pronto: true, motivo: `L'ultima volta tutte le serie a ${w} kg × ${ex.repMax} pulite. Quando te la senti prova ${r1(w + ex.step)} kg.`, u };
+  if (crollo && ex.step > 0 && w - ex.step > 0) return { w, motivo: `L'ultima volta a ${w} kg qualche serie è scesa sotto ${ex.repMin - 2}: valuta ${r1(w - ex.step)} kg.`, u };
+  return { w, motivo: "", u };
+}
+// Peso da proporre per la serie i: lo stesso della serie i dell'ultima volta (piramide compresa),
+// a meno che oggi tu abbia già cambiato peso: allora segue quello che stai usando.
+function pesoSerie(s, fatte, i) {
+  const prima = s.u ? s.u.serie : [];
+  const vecchio = (k) => (prima[k] || prima[prima.length - 1] || {}).w;
+  if (!fatte.length) return vecchio(i) ?? s.w;
+  const ult = fatte[fatte.length - 1];
+  return ult.w === vecchio(fatte.length - 1) ? vecchio(i) ?? ult.w : ult.w;
 }
 function sedutaSettimana(data = oggi()) {
   const ini = inizioSettimana(data);
@@ -414,8 +426,12 @@ function programmaBackup() {
   if (DEMO || !CFG.token || !CFG.repo) return;
   statoSync("…", "wait");
   clearTimeout(backupTimer);
-  backupTimer = setTimeout(() => backup().catch((e) => statoSync("sync ✗", "err") || console.error(e)), 3000);
+  backupTimer = setTimeout(() => backup().then(() => (tentativiSync = 0)).catch((e) => {
+    statoSync("sync ✗", "err"); console.error(e);
+    if (++tentativiSync <= 5) backupTimer = setTimeout(programmaBackup, 15000 * tentativiSync); // rete del telefono ballerina: riprova da solo
+  }), 3000);
 }
+let tentativiSync = 0;
 function ghUrl(file) { return `https://api.github.com/repos/${CFG.repo}/contents/${encodeURIComponent(file || CFG.path || "dati.json")}`; }
 // Storico importato (es. Lyfta) salvato nel repo dei dati come lyfta.json: si aggiunge ai dati del telefono.
 async function caricaStorico(forza = false) {
@@ -557,7 +573,9 @@ async function sincronizza(tentativo = 0) {
     S = unisci(S, remoto); if (S.sedute) P.sedute = S.sedute;
     S.aggiornato = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); render();
   }
+  let inviato = S.aggiornato;
   if (daCaricare) {
+    inviato = S.aggiornato;
     const body = { message: `Sync ${new Date().toISOString()}`, content: toB64(JSON.stringify(S, null, 1)) };
     if (shaRemoto) body.sha = shaRemoto;
     const r = await fetch(ghUrl(), { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
@@ -565,8 +583,9 @@ async function sincronizza(tentativo = 0) {
     if (!r.ok) throw new Error(`GitHub ${r.status}: ${await r.text()}`);
     shaRemoto = (await r.json()).content.sha;
   }
-  CFG.syncBase = S.aggiornato; CFG.ultimoBackup = Date.now(); localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+  CFG.syncBase = inviato; CFG.ultimoBackup = Date.now(); localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
   statoSync("sync ✓", "ok");
+  if (S.aggiornato > inviato) programmaBackup(); // modifiche fatte mentre caricava: le manda al giro dopo
 }
 window.addEventListener("online", programmaBackup);
 function spiegaErrore(e) {
@@ -813,21 +832,21 @@ function vAllenaAttivo() {
     const s = suggerimento(e), fatte = a.esercizi[e.id] || [];
     const ultima = s.u ? s.u.serie.map((x) => `${x.w}×${x.r}`).join(", ") : "";
     const totale = Math.max(e.serie + ((a.extra || {})[e.id] || 0), fatte.length);
-    const sale = s.u && s.w > Math.max(...s.u.serie.map((x) => x.w || 0));
+    const sale = s.pronto;
     const fatto = fatte.length >= e.serie;
-    const tag = fatto ? `<span class="tag ok">fatto</span>` : sale ? `<span class="tag up">+${String(e.step).replace(".", ",")} kg</span>` : s.w ? `<span class="tag">${s.w} kg</span>` : "";
+    const tag = fatto ? `<span class="tag ok">fatto</span>` : sale ? `<span class="tag up">pronto a salire</span>` : s.w ? `<span class="tag">${s.w} kg</span>` : "";
     let righe = "";
     for (let i = 0; i < totale; i++) {
       const f = fatte[i];
       righe += f
         ? `<div class="set done"><span class="n">${i + 1}</span><span class="w">${f.w} kg</span><span class="r">× ${f.r}</span><button class="ok" data-undo="${e.id}:${i}" title="annulla">✓</button></div>`
         : i === fatte.length
-          ? `<div class="set cur"><span class="n">${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${fatte.length ? fatte[fatte.length - 1].w : s.w ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${rip(e)}"><button class="go" data-set="${e.id}">✓</button></div>`
-          : `<div class="set todo"><span class="n">${i + 1}</span><span class="w">${fatte.length ? fatte[fatte.length - 1].w : s.w ?? "—"} kg</span><span class="r">${rip(e)}</span><span></span></div>`;
+          ? `<div class="set cur"><span class="n">${i + 1}</span><input inputmode="decimal" id="w-${e.id}" value="${pesoSerie(s, fatte, i) ?? ""}" placeholder="kg"><input inputmode="numeric" id="r-${e.id}" placeholder="rip ${rip(e)}"><button class="go" data-set="${e.id}">✓</button></div>`
+          : `<div class="set todo"><span class="n">${i + 1}</span><span class="w">${pesoSerie(s, fatte, i) ?? "—"} kg</span><span class="r">${rip(e)}</span><span></span></div>`;
     }
     return `<section class="card ex ${fatto ? "complete" : ""} ${e === corrente ? "active" : ""}">
       <div class="ex-head"><h3>${esc(e.nome)}</h3>${tag}</div>
-      ${fatto ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
+      ${fatto || !s.motivo ? "" : `<p class="hint">${esc(s.motivo)}</p>`}
       <div class="meta">${e.serie} × ${rip(e)} · recupero ${e.rest}s${ultima ? ` · ultima: ${ultima}` : ""}</div>
       ${fotoDi(e.id) ? `<img class="foto-es" src="${fotoDi(e.id)}" alt="" data-foto="${e.id}">` : ""}
       ${S.note[e.id] ? `<p class="nota-es" data-nota="${e.id}">📝 ${esc(S.note[e.id])}</p>` : ""}
@@ -1683,7 +1702,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap]
 };
-const VERSIONE = "1.28.0";
+const VERSIONE = "1.28.1";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
