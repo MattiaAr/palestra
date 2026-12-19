@@ -320,3 +320,7 @@ textarea { width:100%; font:inherit; color:var(--txt); background:var(--input); 
 .pal { flex:none; width:12px; height:12px; border-radius:4px; margin-top:4px; } .pal.pri { background:#ef5350; } .pal.sec { background:#4f8ff7; }
 .recap-es li { display:flex; flex-direction:column; gap:6px; }
 input[hidden] { display:none; }
+.forza-btn { display:flex; justify-content:space-between; align-items:center; width:100%; text-align:left; font-size:22px; color:var(--txt); }
+.forza-btn b { display:block; font-size:17px; } .forza-btn small { display:block; font-size:13px; color:var(--mut); margin-top:2px; }
+.gruppi { margin:0; }
+.chart .pt circle { fill:var(--acc); stroke:var(--card); stroke-width:1.5; }

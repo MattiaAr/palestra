@@ -601,7 +601,7 @@ function spiegaErrore(e) {
 // Fino alle 4 di notte i pasti si segnano sul giorno prima (spuntino dopo mezzanotte).
 const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : oggi());
 let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
-const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno", recap: "Recap" };
+const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno", recap: "Recap", forza: "Progressi dei pesi" };
 let recapId = null;
 function vai(t) { tab = t; render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
@@ -1213,6 +1213,7 @@ function vProgressi() {
   const sk = streak();
   return `
   <button class="wrapped-btn" id="apriWrapped"><span>Il tuo ${annoWrapped()}</span><b>Wrapped</b></button>
+  <button class="card forza-btn" data-go="forza"><span><b>💪 Progressi dei pesi</b><small>Carichi per gruppo muscolare, con il grafico</small></span><span>›</span></button>
   <section class="card">
     <div class="row between"><h2>Streak</h2><span class="streak-big">🔥 ${sk.cur}</span></div>
     <p class="muted">Settimane di fila con ${P.sedutePerSettimana} sedute. Record: ${sk.best}. Le settimane giustificate ${REGOLA_GIUST === "congela" ? "la congelano" : REGOLA_GIUST === "riuscita" ? "contano come riuscite" : "non la salvano"}.</p>
@@ -1698,11 +1699,59 @@ function vRecap() {
 }
 function bindRecap() {}
 
+// ---------- progressi dei pesi per gruppo muscolare ----------
+const GRUPPI = [
+  ["Petto", ["petto"]], ["Schiena", ["dorsali", "trapezio", "lombari"]], ["Spalle", ["spalle-ant", "spalle-lat", "spalle-post"]],
+  ["Braccia", ["bicipiti", "tricipiti"]], ["Avambracci", ["avambracci"]], ["Gambe", ["quadricipiti", "femorali", "glutei", "adduttori", "polpacci"]], ["Addome", ["addominali", "obliqui"]]
+];
+let gruppoForza = null;
+function gruppoDi(id, nome) { const m = muscoliDi(id, nome).p[0]; const g = GRUPPI.find(([, ms]) => ms.includes(m)); return g ? g[0] : "Altro"; }
+// Peso massimo di ogni seduta (senza riscaldamento), in ordine di data.
+function storiaPesi(id) {
+  return S.allenamenti.map((a) => ({ d: a.data, s: (a.esercizi[id] || []).filter((x) => !x.warm && x.w) })).filter((x) => x.s.length)
+    .map((x) => { const v = Math.max(...x.s.map((s) => s.w)); return { d: x.d, v, r: Math.max(...x.s.filter((s) => s.w === v).map((s) => s.r || 0)) }; });
+}
+function graficoCarico(pts) {
+  const W = 320, H = 130, t0 = parseD(pts[0].d), t1 = parseD(pts[pts.length - 1].d), span = Math.max(1, t1 - t0);
+  const vals = pts.map((p) => p.v), lo0 = Math.min(...vals), hi0 = Math.max(...vals), pad = Math.max(2, (hi0 - lo0) * 0.15);
+  const lo = Math.max(0, Math.floor(lo0 - pad)), hi = Math.ceil(hi0 + pad);
+  const X = (d) => 30 + ((parseD(d) - t0) / span) * (W - 40), Y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 26);
+  const linea = pts.map((p, k) => `${k ? "L" : "M"}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Andamento del carico">
+    <text x="2" y="${Y(hi) + 4}">${hi}</text><text x="2" y="${Y(lo) + 4}">${lo}</text>
+    <line x1="30" x2="${W - 6}" y1="${Y(hi)}" y2="${Y(hi)}" class="grid"/><line x1="30" x2="${W - 6}" y1="${Y(lo)}" y2="${Y(lo)}" class="grid"/>
+    <path d="${linea}" class="avg"/><g class="pt">${pts.map((p) => `<circle cx="${X(p.d).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3"/>`).join("")}</g>
+    <text x="30" y="${H - 2}">${bella(pts[0].d)}</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${bella(pts[pts.length - 1].d)}</text></svg>`;
+}
+function vForza() {
+  const per = {};
+  for (const e of tuttiGliEsercizi()) {
+    const pts = storiaPesi(e.id); if (!pts.length) continue;
+    (per[gruppoDi(e.id, e.nome)] = per[gruppoDi(e.id, e.nome)] || []).push({ e, pts });
+  }
+  const nomi = [...GRUPPI.map(([g]) => g), "Altro"].filter((g) => per[g]);
+  if (!nomi.length) return `<section class="card"><p class="muted">Registra qualche allenamento e qui vedi come salgono i carichi.</p></section><button class="btn ghost" data-go="progressi">‹ Progressi</button>`;
+  const g = nomi.includes(gruppoForza) ? gruppoForza : nomi[0];
+  const lista = per[g].sort((a, b) => b.pts[b.pts.length - 1].d.localeCompare(a.pts[a.pts.length - 1].d));
+  return `
+  <button class="btn ghost" data-go="progressi" style="margin-top:0">‹ Progressi</button>
+  <div class="chips gruppi">${nomi.map((n) => `<button class="chip ${n === g ? "on" : ""}" data-gruppo="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+  ${lista.map(({ e, pts }) => {
+    const ult = pts[pts.length - 1], diff = r1(ult.v - pts[0].v);
+    return `<section class="card">
+      <div class="row between"><h3>${esc(e.nome.split(" (")[0])}</h3><span class="streak-big" style="font-size:18px">${r1(ult.v)} kg</span></div>
+      <p class="muted">${pts.length > 1 ? `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${Math.abs(diff)} kg dal ${bella(pts[0].d)} · ${pts.length} sedute` : `una seduta, il ${bella(ult.d)}`} · ultima ${r1(ult.v)} × ${ult.r}</p>
+      ${pts.length > 1 ? graficoCarico(pts) : ""}
+    </section>`;
+  }).join("")}`;
+}
+function bindForza() { document.querySelectorAll("[data-gruppo]").forEach((b) => (b.onclick = () => { gruppoForza = b.dataset.gruppo; render(); })); }
+
 const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
-  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap]
+  progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.28.1";
+const VERSIONE = "1.29.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -1712,7 +1761,7 @@ setInterval(() => { const el = document.getElementById("trascorso"); if (el && S
 function render() {
   $("#title").textContent = TITOLI[tab];
   const d = new Date(); $("#eyebrow").textContent = `${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}`;
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === (tab === "wrapped" ? "progressi" : tab === "recap" ? "allena" : tab)));
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === (tab === "wrapped" || tab === "forza" ? "progressi" : tab === "recap" ? "allena" : tab)));
   if (!VISTE[tab]) tab = "oggi";
   const [v, b] = VISTE[tab];
   $("#view").innerHTML = v();
