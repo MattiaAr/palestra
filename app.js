@@ -230,7 +230,7 @@ function apriGiorno(d) {
     el.querySelectorAll("[data-vedi]").forEach((b) => (b.onclick = () => { chiudi(); recapId = b.dataset.vedi; vai("recap"); }));
     el.querySelectorAll("[data-togli-man]").forEach((b) => (b.onclick = () => { S.allenamenti = S.allenamenti.filter((a) => a.id !== b.dataset.togliMan); segnaCancellato(b.dataset.togliMan); fatto(); }));
     const p = el.querySelector("[data-palestra]");
-    if (p) p.onclick = () => { S.allenamenti.push({ id: uid(), data: d, seduta: "libera", titolo: "Palestra", esercizi: {}, manuale: true }); ordinaAllenamenti(); fatto(); };
+    if (p) p.onclick = () => { if (!confirm(`Segnare ${bella(d)} come giorno di palestra?`)) return; S.allenamenti.push({ id: uid(), data: d, seduta: "libera", titolo: "Palestra", esercizi: {}, manuale: true }); ordinaAllenamenti(); fatto(); };
     el.querySelectorAll("[data-sj]").forEach((b) => (b.onclick = () => { S.judo = S.judo || {}; if (S.judo[d] === b.dataset.sj) delete S.judo[d]; else S.judo[d] = b.dataset.sj; fatto(); }));
     el.querySelectorAll("[data-sg]").forEach((b) => (b.onclick = () => { if (b.dataset.sg && S.giustifiche[d] !== b.dataset.sg) S.giustifiche[d] = b.dataset.sg; else delete S.giustifiche[d]; fatto(); }));
   });
@@ -1761,7 +1761,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.30.0";
+const VERSIONE = "1.30.1";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
