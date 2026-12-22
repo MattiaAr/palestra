@@ -49,6 +49,7 @@ function nuovoStato() {
     aggiornato: Date.now()
   };
 }
+let statoNuovo = false; // true se sul telefono non c'erano dati (o erano rovinati)
 let S = load();
 if (S.sedute) P.sedute = S.sedute; // scheda modificata dall'app
 if (S.profilo && !DEMO) P.profilo = { ...P.profilo, ...S.profilo };
@@ -56,11 +57,12 @@ if (S.profilo && !DEMO) P.profilo = { ...P.profilo, ...S.profilo };
 function aggiungiCibiNuovi() {
   const visti = new Set(S.cibiBase || S.cibi.map((c) => c.id)); let nuovi = 0;
   for (const c of P.cibi) if (!visti.has(c.id) && !S.cibi.some((x) => x.id === c.id)) { S.cibi.push({ ...c }); nuovi++; }
-  S.cibiBase = P.cibi.map((c) => c.id); if (nuovi) S.aggiornato = Date.now(); if (nuovi || !localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(S));
+  S.cibiBase = P.cibi.map((c) => c.id); if (nuovi) S.aggiornato = adesso(); if (nuovi || !localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(S));
   return nuovi;
 }
 aggiungiCibiNuovi();
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+if (statoNuovo) dimenticaSync(); // dati di partenza: non devono vincere su quelli del backup
 // Dati che arrivano da fuori (backup, file, altro dispositivo): tipi controllati prima di usarli.
 // (funzioni e non const: load() le usa prima di questa riga)
 function isData(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s); }
@@ -92,11 +94,14 @@ function pulisciStato(d) {
 function load() {
   if (DEMO && !localStorage.getItem(KEY)) return statoDemo();
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.versione) return pulisciStato(s); } catch (e) { /* stato rovinato: si riparte */ }
+  statoNuovo = true;
   return nuovoStato();
 }
+// Ora della modifica, sempre più avanti della precedente anche se l'orologio torna indietro.
+function adesso() { return Math.max(Date.now(), (S.aggiornato || 0) + 1); }
 function save(sync = true) {
   if (S.sedute) P.sedute = S.sedute;
-  S.aggiornato = Date.now();
+  S.aggiornato = adesso();
   localStorage.setItem(KEY, JSON.stringify(S));
   if (sync) programmaBackup();
 }
@@ -324,20 +329,37 @@ function controllaAdattamento() {
 }
 
 // ---------- timer di recupero ----------
-let timerFine = 0, timerId = null, timerDurata = 1;
+let timerFine = 0, timerId = null, timerDurata = 1, timerCosa = "";
 function avviaTimer(sec, cosa = "") {
-  timerFine = Date.now() + sec * 1000; timerDurata = sec;
-  // Il bip viene programmato subito nell'orologio audio: suona in orario anche se il browser rallenta i timer.
-  bipProgrammati.forEach((o) => { try { o.stop(); } catch (e) { /* già finito */ } }); bipProgrammati = [];
-  bip(sec); chiediNotifiche();
-  clearTimeout(notificaId); const fine = timerFine; notificaId = setTimeout(() => { if (timerFine === fine) notificaFineRecupero(cosa); }, sec * 1000);
+  timerFine = Date.now() + sec * 1000; timerDurata = sec; timerCosa = cosa;
+  programmaSegnali(); chiediNotifiche();
   $("#timer-what").textContent = cosa;
+  mostraTimer();
+}
+function mostraTimer() {
   $("#timer-label").textContent = "Recupero";
   $("#timer").hidden = false;
   clearInterval(timerId);
   timerId = setInterval(tickTimer, 250);
   tickTimer();
 }
+function annullaSegnali() {
+  clearTimeout(notificaId);
+  bipProgrammati.forEach((o) => { try { o.stop(); } catch (e) { /* già finito */ } }); bipProgrammati = [];
+}
+// Il bip viene programmato subito nell'orologio audio: suona in orario anche se il browser rallenta i timer.
+// Va richiamata ogni volta che cambia timerFine.
+function programmaSegnali() {
+  annullaSegnali();
+  const ms = Math.max(0, timerFine - Date.now());
+  bip(ms / 1000); notificaId = setTimeout(() => notificaFineRecupero(timerCosa), ms);
+}
+function allungaTimer(sec) {
+  if (timerFine > Date.now()) { timerFine += sec * 1000; timerDurata += sec; }
+  else { timerFine = Date.now() + sec * 1000; timerDurata = sec; } // recupero già finito: riparte da adesso
+  programmaSegnali(); mostraTimer();
+}
+function fermaTimer() { clearInterval(timerId); annullaSegnali(); timerFine = 0; $("#timer").hidden = true; }
 // Notifica di sistema a fine recupero: suona e vibra come le altre notifiche (abbassa la musica).
 let notificaId = null;
 function chiediNotifiche() { try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { /* non supportate */ } }
@@ -384,8 +406,8 @@ function bip(ritardo = 0) {
     });
   } catch (e) { /* audio non disponibile */ }
 }
-$("#timer-plus").onclick = () => { timerFine += 30000; timerDurata += 30; tickTimer(); };
-$("#timer-stop").onclick = () => { clearInterval(timerId); clearTimeout(notificaId); timerFine = 0; bipProgrammati.forEach((x) => { try { x.stop(); } catch (e) { /* finito */ } }); bipProgrammati = []; $("#timer").hidden = true; };
+$("#timer-plus").onclick = () => allungaTimer(30);
+$("#timer-stop").onclick = fermaTimer;
 
 let wakeLock = null;
 async function tieniAcceso(on) {
@@ -541,12 +563,57 @@ function riduciFoto(file) {
 }
 
 // Sincronizzazione: dati.json nel repo è la copia comune di tutti i dispositivi.
-// CFG.syncBase = "aggiornato" dell'ultima versione scambiata con GitHub.
-// Se è cambiato solo il remoto lo prendo, se è cambiato solo il locale lo carico,
-// se sono cambiati tutti e due li unisco (le cose cancellate restano cancellate).
+// Qui si tiene l'ultima versione scambiata con GitHub (BASE_KEY = { sha, stato }): confrontandola con il telefono
+// e con il repo si vede chi ha aggiunto, cambiato o cancellato che cosa, senza fidarsi degli orologi.
+// Se è cambiato solo il remoto lo prendo, se è cambiato solo il locale lo carico, se sono cambiati tutti e due li unisco.
+const BASE_KEY = KEY + "-base";
+function leggiBase() { try { const b = JSON.parse(localStorage.getItem(BASE_KEY)); if (b && b.sha && b.stato) return b; } catch (e) { /* rovinata */ } return null; }
+// CFG.syncBase = "aggiornato" dell'ultima versione scambiata: serve se la copia qui sopra manca.
+function segnaSync(sha, stato) {
+  try { localStorage.setItem(BASE_KEY, JSON.stringify({ sha, stato })); } catch (e) { localStorage.removeItem(BASE_KEY); }
+  CFG.syncBase = stato.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+}
+function dimenticaSync() { localStorage.removeItem(KEY + "-base"); delete CFG.syncBase; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); }
 function segnaCancellato(id) { (S.cancellati = S.cancellati || {})[id] = Date.now(); }
-function unisci(loc, rem) {
-  const [vec, nuo] = (loc.aggiornato || 0) >= (rem.aggiornato || 0) ? [rem, loc] : [loc, rem];
+const perData = (p, q) => p.data.localeCompare(q.data);
+const MAPPE = ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "note", "cancellati"];
+const LISTE = { allenamenti: "id", sonno: "id", cibi: "id", misure: "data" };
+function riordina(out) {
+  out.allenamenti.sort((x, y) => (x.data + (x.ora || "")).localeCompare(y.data + (y.ora || "")));
+  out.sonno.sort((p, q) => p.inizio - q.inizio); out.misure.sort(perData);
+  return pulisciStato(out);
+}
+// Unione a tre: base = ultima versione comune. Chi non ha toccato una voce accetta quello che ha fatto l'altro, cancellazioni comprese.
+function unisci3(base, loc, rem) {
+  const locVince = (loc.aggiornato || 0) >= (rem.aggiornato || 0); // solo se tutti e due hanno cambiato la stessa voce
+  const testo = (v) => JSON.stringify(v, (k, x) => (ogg(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
+  const scegli = (b, l, r) => {
+    const tb = testo(b), tl = testo(l), tr = testo(r);
+    if (tl === tr || tr === tb) return l;
+    if (tl === tb) return r;
+    if (l === undefined) return r; // cancellata da una parte e cambiata dall'altra: si tiene
+    if (r === undefined) return l;
+    return locVince ? l : r;
+  };
+  const mappa = (b, l, r, f = scegli) => {
+    b = b || {}; l = l || {}; r = r || {}; const out = {};
+    for (const k of new Set([...Object.keys(r), ...Object.keys(l)])) { const v = f(b[k], l[k], r[k]); if (v !== undefined) out[k] = v; }
+    return out;
+  };
+  const lista = (b, l, r, id) => { const m = (x) => Object.fromEntries((x || []).map((e) => [e[id], e])); return Object.values(mappa(m(b), m(l), m(r))); };
+  const out = {};
+  for (const k of new Set([...Object.keys(rem), ...Object.keys(loc)])) {
+    if (MAPPE.includes(k)) out[k] = mappa(base[k], loc[k], rem[k]);
+    else if (LISTE[k]) out[k] = lista(base[k], loc[k], rem[k], LISTE[k]);
+    else if (k !== "pasti") { const v = scegli(base[k], loc[k], rem[k]); if (v !== undefined) out[k] = v; }
+  }
+  out.pasti = mappa(base.pasti, loc.pasti, rem.pasti, (b, l, r) => { const v = lista(b, l, r, "id"); return v.length ? v : undefined; });
+  out.attivo = loc.attivo || null; // l'allenamento in corso resta su questo dispositivo
+  return riordina(out);
+}
+// Senza una versione comune (telefono nuovo, o primo avvio dopo l'aggiornamento) si sommano le voci dei due.
+function unisci(loc, rem, vinceRemoto = false) {
+  const [vec, nuo] = !vinceRemoto && (loc.aggiornato || 0) >= (rem.aggiornato || 0) ? [rem, loc] : [loc, rem];
   const out = { ...nuovoStato(), ...vec, ...nuo };
   const canc = (out.cancellati = { ...(vec.cancellati || {}), ...(nuo.cancellati || {}) });
   const perId = (x, y, chiave = (e) => e.id, pre = "") => {
@@ -555,47 +622,50 @@ function unisci(loc, rem) {
     return [...m.values()].filter((e) => !canc[pre + chiave(e)]);
   };
   out.allenamenti = perId(vec.allenamenti, nuo.allenamenti);
-  out.sonno = perId(vec.sonno, nuo.sonno).sort((p, q) => p.inizio - q.inizio);
+  out.sonno = perId(vec.sonno, nuo.sonno);
   out.cibi = perId(vec.cibi, nuo.cibi, (e) => e.id, "cibo:");
-  out.misure = perId(vec.misure, nuo.misure, (e) => e.data, "mis:").sort((p, q) => p.data.localeCompare(q.data));
+  out.misure = perId(vec.misure, nuo.misure, (e) => e.data, "mis:");
   out.pasti = {};
   for (const d of new Set([...Object.keys(vec.pasti || {}), ...Object.keys(nuo.pasti || {})])) {
     const v = perId((vec.pasti || {})[d], (nuo.pasti || {})[d]); if (v.length) out.pasti[d] = v;
   }
   for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "note"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
-  out.attivo = loc.attivo || null; // l'allenamento in corso resta su questo dispositivo
-  return pulisciStato(out);
+  out.attivo = loc.attivo || null;
+  return riordina(out);
 }
 let syncInCorso = null;
 function backup() { return (syncInCorso = syncInCorso || sincronizza().finally(() => (syncInCorso = null))); }
 async function sincronizza(tentativo = 0) {
   if (DEMO || !CFG.token || !CFG.repo) return;
   if (!navigator.onLine) { statoSync("offline", "wait"); return; }
-  const remoto = await leggiRemoto(), base = CFG.syncBase || 0;
-  const sporco = S.aggiornato > base;
-  const cambiato = remoto && remoto.versione && remoto.aggiornato > base && remoto.aggiornato !== S.aggiornato;
-  let daCaricare = sporco || !remoto;
-  if (cambiato && !sporco) {
-    const attivo = S.attivo; S = pulisciStato(remoto); if (attivo) S.attivo = attivo; if (aggiungiCibiNuovi()) daCaricare = true;
+  const letto = await leggiRemoto(), remoto = letto && letto.versione ? pulisciStato(letto) : null, base = leggiBase();
+  const sporco = S.aggiornato !== CFG.syncBase;
+  const cambiato = remoto && (base ? shaRemoto !== base.sha : remoto.aggiornato !== CFG.syncBase);
+  if (cambiato) {
+    if (!sporco) { const attivo = S.attivo; S = remoto; if (attivo) S.attivo = attivo; }
+    else {
+      const dopo = Math.max(adesso(), (remoto.aggiornato || 0) + 1);
+      S = base ? unisci3(base.stato, S, remoto) : unisci(S, remoto, !CFG.syncBase); // mai sincronizzato: vincono i dati del backup
+      S.aggiornato = dopo;
+    }
+    segnaSync(shaRemoto, remoto); // da qui in poi la versione comune è questa, anche se il caricamento non riesce
+    aggiungiCibiNuovi();
     if (S.sedute) P.sedute = S.sedute;
     localStorage.setItem(KEY, JSON.stringify(S)); render();
-  } else if (cambiato && sporco) {
-    S = unisci(S, remoto); if (S.sedute) P.sedute = S.sedute;
-    S.aggiornato = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); render();
   }
-  let inviato = S.aggiornato;
-  if (daCaricare) {
-    inviato = S.aggiornato;
-    const body = { message: `Sync ${new Date().toISOString()}`, content: toB64(JSON.stringify(S, null, 1)) };
+  if (!remoto || S.aggiornato !== CFG.syncBase) {
+    const inviato = JSON.parse(JSON.stringify(S));
+    const body = { message: `Sync ${new Date().toISOString()}`, content: toB64(JSON.stringify(inviato, null, 1)) };
     if (shaRemoto) body.sha = shaRemoto;
     const r = await fetch(ghUrl(), { method: "PUT", headers: ghHeaders(), body: JSON.stringify(body) });
     if ((r.status === 409 || r.status === 422) && tentativo < 2) return sincronizza(tentativo + 1); // un altro dispositivo ha scritto nel frattempo
     if (!r.ok) throw new Error(`GitHub ${r.status}: ${await r.text()}`);
     shaRemoto = (await r.json()).content.sha;
-  }
-  CFG.syncBase = inviato; CFG.ultimoBackup = Date.now(); localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
-  statoSync("sync ✓", "ok");
-  if (S.aggiornato > inviato) programmaBackup(); // modifiche fatte mentre caricava: le manda al giro dopo
+    segnaSync(shaRemoto, inviato);
+    if (S.aggiornato !== inviato.aggiornato) programmaBackup(); // modifiche fatte mentre caricava: le manda al giro dopo
+  } else if (!base) segnaSync(shaRemoto, S);
+  CFG.ultimoBackup = Date.now(); localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+  if (S.aggiornato === CFG.syncBase) statoSync("sync ✓", "ok");
 }
 window.addEventListener("online", programmaBackup);
 function spiegaErrore(e) {
@@ -613,7 +683,19 @@ const giornoDieta = () => (new Date().getHours() < 4 ? addDays(oggi(), -1) : ogg
 let tab = "oggi", dataDieta = giornoDieta(), esercizioStorico = null;
 const TITOLI = { wrapped: "Wrapped", oggi: "Oggi", allena: "Allenamento", dieta: "Dieta", progressi: "Progressi", impostazioni: "Altro", sonno: "Sonno", recap: "Recap", forza: "Progressi dei pesi" };
 let recapId = null;
-function vai(t) { tab = t; try { sessionStorage.setItem("tab", t); } catch (e) {} render(); window.scrollTo(0, 0); }
+// Se l'app resta aperta a cavallo di mezzanotte la pagina mostra (e i pulsanti segnano) ancora ieri: va ridisegnata.
+const chiaveGiorno = () => oggi() + "|" + giornoDieta();
+let giornoMostrato = chiaveGiorno(), dietaMostrata = giornoDieta();
+function controllaGiorno(subito = false) {
+  if (chiaveGiorno() === giornoMostrato) return;
+  const f = document.activeElement;
+  if (!subito && f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && f.closest("#view")) return; // sta scrivendo: al prossimo giro
+  if (dataDieta === dietaMostrata) dataDieta = giornoDieta(); // se guardava un altro giorno resta lì
+  giornoMostrato = chiaveGiorno(); dietaMostrata = giornoDieta();
+  render();
+}
+setInterval(controllaGiorno, 5000);
+function vai(t) { controllaGiorno(true); tab = t; try { sessionStorage.setItem("tab", t); } catch (e) {} render(); window.scrollTo(0, 0); }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => vai(b.dataset.tab)));
 
 function barra(nome, val, obj, unita, cls = "") {
@@ -822,16 +904,18 @@ const DURATE = {
   75: { multi: 180, comp: 90, serie: (e) => (e.multi ? 4 : 3) }
 };
 const stimaMinuti = (es) => Math.round(5 + es.reduce((t, e) => t + e.serie * (45 + e.rest), 0) / 60);
-function adattaSeduta(k, minuti) {
+// aggiunti = esercizi messi a mano durante la seduta: non si tolgono e non fanno togliere gli altri.
+// iniziati = esercizi con serie già registrate: non si tolgono.
+function adattaSeduta(k, minuti, aggiunti = [], iniziati = []) {
   const d = DURATE[minuti]; if (!d) return P.sedute[k].esercizi;
   let es = P.sedute[k].esercizi.map((e) => ({ ...e, serie: d.serie(e), rest: e.multi ? d.multi : d.comp }));
-  while (stimaMinuti(es) > minuti + 3) {
-    let i = es.length - 1; while (i >= 0 && (es[i].multi || /wrist|avambracci/.test(es[i].id))) i--;
+  while (stimaMinuti(es.filter((e) => !aggiunti.includes(e.id))) > minuti + 3) {
+    let i = es.length - 1; while (i >= 0 && (es[i].multi || aggiunti.includes(es[i].id) || iniziati.includes(es[i].id) || /wrist|avambracci/.test(es[i].id))) i--;
     if (i < 0) break; es.splice(i, 1);
   }
   return es;
 }
-const eserciziAttivi = (a) => [...(a.minuti ? adattaSeduta(a.seduta, a.minuti) : P.sedute[a.seduta].esercizi), ...(a.altri || [])];
+const eserciziAttivi = (a) => [...(a.minuti ? adattaSeduta(a.seduta, a.minuti, a.aggiunti, Object.keys(a.esercizi).filter((id) => a.esercizi[id].length)) : P.sedute[a.seduta].esercizi), ...(a.altri || [])];
 function vAllenaAttivo() {
   const a = S.attivo, sed = { ...P.sedute[a.seduta], esercizi: eserciziAttivi(a) };
   const completi = sed.esercizi.filter((e) => (a.esercizi[e.id] || []).length >= e.serie).length;
@@ -938,9 +1022,9 @@ function bindAllena() {
     const ora = a.inizio ? new Date(a.inizio).toTimeString().slice(0, 5) : "";
     S.allenamenti.push({ id: a.id, data: a.data, seduta: a.seduta, esercizi: a.esercizi, ora, durata: a.inizio ? Math.round((Date.now() - a.inizio) / 1000) : 0 });
     ordinaAllenamenti();
-    S.attivo = null; save(); tieniAcceso(false); clearInterval(timerId); $("#timer").hidden = true; recapId = a.id; vai("recap");
+    S.attivo = null; save(); tieniAcceso(false); fermaTimer(); recapId = a.id; vai("recap");
   };
-  $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); render(); } };
+  $("#annullaAll").onclick = () => { if (confirm("Buttare via questo allenamento?")) { S.attivo = null; save(); tieniAcceso(false); fermaTimer(); render(); } };
 }
 
 // Cibi "a pezzi": nel nome c'è "(1 tigella = 60 g)". Si inseriscono a numero invece che a grammi.
@@ -1186,7 +1270,12 @@ function foglioEsercizio(i, seduta, inAllenamento) {
       if (e) Object.assign(S.sedute[seduta].esercizi[i], dati);
       else {
         const nuovo = { id: esistente ? esistente.id : "ex-" + slug(nome), ...dati };
-        if (!inAllenamento || $("#eScheda", el).checked) S.sedute[seduta].esercizi.push(nuovo);
+        const inScheda = S.sedute[seduta].esercizi.some((x) => x.id === nuovo.id);
+        if (inAllenamento ? eserciziAttivi(S.attivo).some((x) => x.id === nuovo.id) : inScheda) { alert("Questo esercizio c'è già."); return; }
+        if (!inAllenamento || $("#eScheda", el).checked) {
+          if (!inScheda) S.sedute[seduta].esercizi.push(nuovo); // se c'è già era stato tolto per stare nei minuti: basta rimetterlo
+          if (inAllenamento) (S.attivo.aggiunti = S.attivo.aggiunti || []).push(nuovo.id);
+        }
         else (S.attivo.altri = S.attivo.altri || []).push(nuovo);
       }
       save(); chiudi(); render();
@@ -1263,6 +1352,7 @@ function bindProgressi() {
     const vita = num($("#vita").value), braccio = num($("#braccio").value);
     if (!vita && !braccio) return;
     S.misure = S.misure.filter((m) => m.data !== oggi());
+    if (S.cancellati) delete S.cancellati["mis:" + oggi()]; // reinserita dopo averla tolta
     S.misure.push({ data: oggi(), vita, braccio }); S.misure.sort((a, b) => a.data.localeCompare(b.data));
     save(); render();
   };
@@ -1325,14 +1415,14 @@ function bindImpostazioni() {
     save();
   }));
   $("#salvaCfg").onclick = async () => {
+    const prima = `${CFG.repo}/${CFG.path || "dati.json"}`.toLowerCase();
     CFG.repo = $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "");
     if (!/^[\w.-]+\/[\w.-]+$/.test(CFG.repo)) { alert("Scrivi il repo come utente/nome, per esempio MattiaAr/palestra-dati"); return; }
     if (!$("#token").value.trim()) { alert("Manca il token."); return; } CFG.path = $("#path").value.trim() || "dati.json"; if (!/^[\w-]+(\/[\w-]+)*\.json$/.test(CFG.path)) { alert("Il file deve essere un nome .json, per esempio dati.json"); return; } CFG.token = $("#token").value.trim();
+    if (`${CFG.repo}/${CFG.path}`.toLowerCase() !== prima) dimenticaSync(); // altro backup: si riparte da quello che contiene
     localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); shaRemoto = null;
     try {
       statoSync("…", "wait");
-      const remoto = await leggiRemoto();
-      if (remoto && remoto.aggiornato > S.aggiornato && confirm("Nel backup ci sono dati più recenti di quelli del telefono. Li carico?")) { S = pulisciStato(remoto); save(false); }
       await backup(); alert("Backup fatto."); render();
     } catch (e) { statoSync("sync ✗", "err"); alert("Backup non riuscito: " + spiegaErrore(e)); }
   };
@@ -1341,7 +1431,7 @@ function bindImpostazioni() {
       const remoto = await leggiRemoto();
       if (!remoto) { alert("Nel repo non c'è ancora nessun backup."); return; }
       if (!confirm(`Sostituire i dati del telefono con il backup del ${new Date(remoto.aggiornato).toLocaleString("it-IT")}?`)) return;
-      S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); render();
+      S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); segnaSync(shaRemoto, S); render();
     } catch (e) { alert("Non riesco a leggere il backup: " + spiegaErrore(e)); }
   };
   $("#salvaOb").onclick = () => {
@@ -1761,7 +1851,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.30.2";
+const VERSIONE = "1.31.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
@@ -1783,7 +1873,7 @@ function render() {
 async function avvio() {
   if (CFG.token && CFG.repo && S.allenamenti.length === 0 && Object.keys(S.pesi).length === 0) {
     // telefono nuovo o dati cancellati: provo a recuperare il backup
-    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); CFG.syncBase = S.aggiornato; localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
+    try { const remoto = await leggiRemoto(); if (remoto && remoto.versione) { S = pulisciStato(remoto); localStorage.setItem(KEY, JSON.stringify(S)); segnaSync(shaRemoto, S); aggiungiCibiNuovi(); } } catch (e) { console.warn(e); }
   }
   controllaAdattamento();
   // Ricaricando la pagina resti dove eri; all'apertura dell'app, se c'è un allenamento in corso, vai lì.
@@ -1795,6 +1885,6 @@ async function avvio() {
   if (!DEMO) syncFoto().catch((e) => console.warn(e));
   if (DEMO) statoSync("demo", "wait"); else if (CFG.token && CFG.repo) backup().catch((e) => statoSync("sync ✗", "err") || console.warn(e));
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); if (!DEMO && CFG.token && CFG.repo) backup().catch((e) => statoSync("sync ✗", "err") || console.warn(e)); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (S.attivo) tieniAcceso(true); controllaAdattamento(); controllaGiorno(true); if (!DEMO && CFG.token && CFG.repo) backup().catch((e) => statoSync("sync ✗", "err") || console.warn(e)); } });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
 avvio();
