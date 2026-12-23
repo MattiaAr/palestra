@@ -44,6 +44,7 @@ function nuovoStato() {
     tipoGiorno: {},   // data -> "attivo" | "riposo" (solo se cambiato a mano)
     giorniOff: Object.fromEntries(P.giorniJudo.map((g) => [g, "Judo"])), // giorno settimana -> etichetta
     giustifiche: {},  // data -> tipo
+    pause: {},        // lunedì della settimana -> true: settimana in pausa (vacanza, malattia), congela la streak
     judo: {},
     oraCreatina: "09:00",         // data -> "fatto" | "malato" | "infortunio" | "chiuso"
     aggiornato: Date.now()
@@ -79,7 +80,7 @@ function pulisciStato(d) {
   out.cibi = out.cibi.filter((c) => ogg(c) && typeof c.id === "string" && typeof c.nome === "string")
     .map((c) => ({ ...c, kcal: n(c.kcal), p: n(c.p), c: n(c.c), f: n(c.f), porzione: n(c.porzione, 100) }));
   out.allenamenti = out.allenamenti.filter((a) => ogg(a) && typeof a.id === "string" && isData(a.data) && ogg(a.esercizi));
-  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "pasti"]) for (const d2 of Object.keys(out[k])) if (!isData(d2)) delete out[k][d2];
+  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "pasti", "pause"]) for (const d2 of Object.keys(out[k])) if (!isData(d2)) delete out[k][d2];
   for (const d2 of Object.keys(out.pesi)) if (!Number.isFinite(+out.pesi[d2])) delete out.pesi[d2]; else out.pesi[d2] = +out.pesi[d2];
   for (const d2 of Object.keys(out.pasti)) out.pasti[d2] = Array.isArray(out.pasti[d2]) ? out.pasti[d2].filter((x) => ogg(x) && typeof x.id === "string" && Number.isFinite(+x.g)) : [];
   for (const k of Object.keys(out.note)) if (typeof out.note[k] !== "string") delete out.note[k];
@@ -176,7 +177,8 @@ function settimana(ini) {
   const obiettivo = P.seduteMinime || P.sedutePerSettimana, richieste = Math.min(obiettivo, liberi);
   const inCorso = addDays(ini, 6) >= oggi();
   let stato;
-  if (sedute >= obiettivo) stato = "ok";
+  if ((S.pause || {})[ini]) stato = "pausa"; // settimana in pausa: la streak non si rompe e non cresce, le sedute restano come bonus
+  else if (sedute >= obiettivo) stato = "ok";
   else if (richieste < obiettivo && sedute >= richieste && !inCorso) stato = "giustificata";
   else if (inCorso) stato = "incorso";
   else stato = "mancata";
@@ -188,7 +190,7 @@ function streak() {
   for (let w = inizioSettimana(primi[0]); w <= inizioSettimana(oggi()); w = addDays(w, 7)) {
     const st = settimana(w).stato;
     if (st === "ok" || (st === "giustificata" && REGOLA_GIUST === "riuscita")) cur++;
-    else if (st === "incorso" || (st === "giustificata" && REGOLA_GIUST === "congela")) { /* resta uguale */ }
+    else if (st === "incorso" || st === "pausa" || (st === "giustificata" && REGOLA_GIUST === "congela")) { /* resta uguale */ }
     else cur = 0;
     best = Math.max(best, cur);
   }
@@ -212,7 +214,7 @@ function calendario() {
       celle += `<button class="dot ${cls.join(" ")}" data-giorno="${d}" ${d > t ? "disabled" : ""} title="${bella(d)}">${S.giustifiche[d] && !allenatoIl(d) ? TIPI_GIUST[S.giustifiche[d]][0] : ""}</button>`;
     }
     const primo = inizioSettimana([S.creato, ...S.allenamenti.map((a) => a.data)].sort()[0]);
-    const badge = ini < primo ? "" : st.piena ? "★" : { ok: "✓", giustificata: "❄", mancata: "✕", incorso: `${st.sedute}/${P.seduteMinime || P.sedutePerSettimana}` }[st.stato];
+    const badge = ini < primo ? "" : st.stato === "pausa" ? "⏸" : st.piena ? "★" : { ok: "✓", giustificata: "❄", mancata: "✕", incorso: `${st.sedute}/${P.seduteMinime || P.sedutePerSettimana}` }[st.stato];
     righe += `<div class="cal-row"><span class="cal-w">${parseD(ini).getDate()}/${parseD(ini).getMonth() + 1}</span>${celle}<span class="cal-s ${st.stato}">${badge}</span></div>`;
   }
   return `<div class="cal-row head cal-head"><span class="cal-w"></span>${["L", "M", "M", "G", "V", "S", "D"].map((g) => `<span>${g}</span>`).join("")}<span class="cal-s"></span></div><div class="cal">${righe}</div>
@@ -229,6 +231,9 @@ function apriGiorno(d) {
       ${a.manuale ? `<button class="link" data-togli-man="${a.id}">togli</button>` : ""}`).join("")}
     ${all.length ? "" : `<button class="btn" data-palestra>🏋️ Sono andato in palestra</button><p class="muted">Conta come seduta per la streak. Se ti alleni con l'app, si segna da sola.</p>`}
     ${isJudo(d) ? `<div class="sub">Judo</div><div class="chips">${Object.entries(STATI_JUDO).map(([k, v]) => `<button class="chip ${j === k ? "on" : ""}" data-sj="${k}">${v}</button>`).join("")}</div>` : ""}
+    <div class="sub">Settimana</div>
+    ${(() => { const w = inizioSettimana(d), on = (S.pause || {})[w]; return `<button class="btn ${on ? "primary" : ""}" data-pausa="${w}">${on ? "⏸ Settimana in pausa · tocca per toglierla" : "⏸ Metti in pausa questa settimana"}</button>
+      <p class="muted">Dal ${bella(w)} al ${bella(addDays(w, 6))}. Per vacanze, malattia o infortuni, decisa prima: la streak non si rompe e non cresce. Le sedute fatte restano come bonus.</p>`; })()}
     <div class="sub">Giustificativo</div>
     <div class="chips">${Object.entries(TIPI_GIUST).map(([k, v]) => `<button class="chip ${g === k ? "on" : ""}" data-sg="${k}">${v}</button>`).join("")}${g ? `<button class="chip" data-sg="">Togli</button>` : ""}</div>
     <button class="btn ghost" data-chiudi>Chiudi</button>`, (el, chiudi) => {
@@ -238,6 +243,11 @@ function apriGiorno(d) {
     const p = el.querySelector("[data-palestra]");
     if (p) p.onclick = () => { if (!confirm(`Segnare ${bella(d)} come giorno di palestra?`)) return; S.allenamenti.push({ id: uid(), data: d, seduta: "libera", titolo: "Palestra", esercizi: {}, manuale: true }); ordinaAllenamenti(); fatto(); };
     el.querySelectorAll("[data-sj]").forEach((b) => (b.onclick = () => { S.judo = S.judo || {}; if (S.judo[d] === b.dataset.sj) delete S.judo[d]; else S.judo[d] = b.dataset.sj; fatto(); }));
+    el.querySelectorAll("[data-pausa]").forEach((b) => (b.onclick = () => {
+      const w = b.dataset.pausa; S.pause = S.pause || {};
+      if (S.pause[w]) { delete S.pause[w]; segnaCancellato("pausa:" + w); } else { S.pause[w] = true; if (S.cancellati) delete S.cancellati["pausa:" + w]; }
+      fatto();
+    }));
     el.querySelectorAll("[data-sg]").forEach((b) => (b.onclick = () => { if (b.dataset.sg && S.giustifiche[d] !== b.dataset.sg) S.giustifiche[d] = b.dataset.sg; else delete S.giustifiche[d]; fatto(); }));
   });
 }
@@ -630,7 +640,9 @@ function unisci(loc, rem, vinceRemoto = false) {
   for (const d of new Set([...Object.keys(vec.pasti || {}), ...Object.keys(nuo.pasti || {})])) {
     const v = perId((vec.pasti || {})[d], (nuo.pasti || {})[d]); if (v.length) out.pasti[d] = v;
   }
-  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "note"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
+  for (const k of ["pesi", "creatina", "judo", "tipoGiorno", "giustifiche", "note", "pause"]) out[k] = { ...(vec[k] || {}), ...(nuo[k] || {}) };
+  const tolte = { ...(vec.cancellati || {}), ...(nuo.cancellati || {}) };
+  for (const w of Object.keys(out.pause)) { const t = tolte["pausa:" + w]; if (t && !(nuo.pause || {})[w]) delete out.pause[w]; }
   out.attivo = loc.attivo || null;
   return riordina(out);
 }
@@ -1852,7 +1864,7 @@ const VISTE = {
   oggi: [vOggi, bindOggi], allena: [vAllena, bindAllena], dieta: [vDieta, bindDieta],
   progressi: [vProgressi, bindProgressi], wrapped: [vWrapped, bindWrapped], impostazioni: [vImpostazioni, bindImpostazioni], sonno: [vSonnoTab, bindSonnoTab], recap: [vRecap, bindRecap], forza: [vForza, bindForza]
 };
-const VERSIONE = "1.31.0";
+const VERSIONE = "1.32.0";
 // Tempo passato dall'inizio dell'allenamento, aggiornato ogni secondo.
 function trascorso(inizio) {
   const s = Math.max(0, Math.floor((Date.now() - inizio) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
