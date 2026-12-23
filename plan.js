@@ -49,7 +49,8 @@ window.PIANO = {
   ordine: ["A", "B", "C"],
   // Per il wrapped: peso da cui sei partito in un certo anno. I dati personali stanno nel repo privato (aggiunte.json).
   profilo: { pesoIniziale: null, annoPesoIniziale: null },
-  sedutePerSettimana: 3,
+  sedutePerSettimana: 3,   // obiettivo ideale
+  seduteMinime: 2,         // minimo per tenere la streak (il judo si conta a parte)
   giorniJudo: [], // giorni fissi di un altro sport, 0 = domenica: si impostano dall'app in Altro
 
   // Obiettivi di partenza: l'app li corregge ogni 14 giorni in base al peso.

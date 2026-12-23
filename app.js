@@ -172,14 +172,15 @@ function settimana(ini) {
     sedute += allenatoIl(d);
     if (!offDi(d) && !S.giustifiche[d]) liberi++;
   }
-  const obiettivo = P.sedutePerSettimana, richieste = Math.min(obiettivo, liberi);
+  // Streak: basta il minimo (2). I giorni giustificati abbassano la soglia partendo dal minimo.
+  const obiettivo = P.seduteMinime || P.sedutePerSettimana, richieste = Math.min(obiettivo, liberi);
   const inCorso = addDays(ini, 6) >= oggi();
   let stato;
   if (sedute >= obiettivo) stato = "ok";
   else if (richieste < obiettivo && sedute >= richieste && !inCorso) stato = "giustificata";
   else if (inCorso) stato = "incorso";
   else stato = "mancata";
-  return { ini, sedute, richieste, stato, inCorso };
+  return { ini, sedute, richieste, stato, inCorso, piena: sedute >= P.sedutePerSettimana };
 }
 function streak() {
   const primi = [S.creato, ...S.allenamenti.map((a) => a.data)].sort();
@@ -211,7 +212,7 @@ function calendario() {
       celle += `<button class="dot ${cls.join(" ")}" data-giorno="${d}" ${d > t ? "disabled" : ""} title="${bella(d)}">${S.giustifiche[d] && !allenatoIl(d) ? TIPI_GIUST[S.giustifiche[d]][0] : ""}</button>`;
     }
     const primo = inizioSettimana([S.creato, ...S.allenamenti.map((a) => a.data)].sort()[0]);
-    const badge = ini < primo ? "" : { ok: "✓", giustificata: "❄", mancata: "✕", incorso: `${st.sedute}/${P.sedutePerSettimana}` }[st.stato];
+    const badge = ini < primo ? "" : st.piena ? "★" : { ok: "✓", giustificata: "❄", mancata: "✕", incorso: `${st.sedute}/${P.seduteMinime || P.sedutePerSettimana}` }[st.stato];
     righe += `<div class="cal-row"><span class="cal-w">${parseD(ini).getDate()}/${parseD(ini).getMonth() + 1}</span>${celle}<span class="cal-s ${st.stato}">${badge}</span></div>`;
   }
   return `<div class="cal-row head cal-head"><span class="cal-w"></span>${["L", "M", "M", "G", "V", "S", "D"].map((g) => `<span>${g}</span>`).join("")}<span class="cal-s"></span></div><div class="cal">${righe}</div>
@@ -1315,7 +1316,7 @@ function vProgressi() {
   <button class="card forza-btn" data-go="forza"><span><b>💪 Progressi dei pesi</b><small>Carichi per gruppo muscolare, con il grafico</small></span><span>›</span></button>
   <section class="card">
     <div class="row between"><h2>Streak</h2><span class="streak-big">🔥 ${sk.cur}</span></div>
-    <p class="muted">Settimane di fila con ${P.sedutePerSettimana} sedute. Record: ${sk.best}. Le settimane giustificate ${REGOLA_GIUST === "congela" ? "la congelano" : REGOLA_GIUST === "riuscita" ? "contano come riuscite" : "non la salvano"}.</p>
+    <p class="muted">Settimane di fila con almeno ${P.seduteMinime || P.sedutePerSettimana} sedute di palestra (★ = settimana da ${P.sedutePerSettimana}). Record: ${sk.best}. Le settimane giustificate ${REGOLA_GIUST === "congela" ? "la congelano" : REGOLA_GIUST === "riuscita" ? "contano come riuscite" : "non la salvano"}.</p>
     ${calendario()}
   </section>
   <section class="card">
@@ -1594,7 +1595,7 @@ function apriWrapped(anno) {
       ${rv(`<p>Sei un animale notturno</p>`, 0.1)}${rv(`<div class="big">${cnt(Math.round((w.sera / w.n) * 100))}<span class="u">%</span></div>`, 0.5, "pop")}
       ${rv(`<p>dei tuoi allenamenti è dopo le 17.<br>Il tuo giorno preferito è il <b>${w.giornoTop}</b>.</p>`, 1.4)}`));
     if (w.best) slides.push(slide("s8", `${rv(`<p>La tua streak più lunga</p>`, 0.1)}${linea(0.3)}${rv(`<div class="flame">🔥</div>`, 0.4, "pop")}
-      ${rv(`<div class="big">${cnt(w.best)}</div>`, 0.8)}${rv(`<p>settimane di fila con ${P.sedutePerSettimana} sedute.<br>Il prossimo anno si batte.</p>`, 1.5)}`));
+      ${rv(`<div class="big">${cnt(w.best)}</div>`, 0.8)}${rv(`<p>settimane di fila con almeno ${P.seduteMinime || P.sedutePerSettimana} sedute.<br>Il prossimo anno si batte.</p>`, 1.5)}`));
   }
   if (w.pesoInizio && w.pesoFine) { const d = r1(w.pesoFine - w.pesoInizio); slides.push(slide("s9", `${rv(`<p>Sulla bilancia</p>`, 0.1)}${linea(0.3)}
     ${rv(`<div class="big">${d > 0 ? "+" : "−"}${cnt(Math.abs(d), 1)}<span class="u">kg</span></div>`, 0.5, "pop")}
